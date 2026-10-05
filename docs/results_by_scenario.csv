@@ -1,0 +1,7 @@
+fraud_scenario,n_test_frauds,recall
+Mule Fan-In,60,1.0
+Phishing,39,0.974
+Probe Then Drain,26,1.0
+Rapid Burst,36,0.889
+Shared-Device Ring,17,0.941
+Stealth Fraud,39,0.872

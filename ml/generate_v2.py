@@ -13,6 +13,7 @@ Differences from v1 (generate_v1.py):
 Usage:  python ml/generate_v2.py -n 15000 --seed 42 -o data/raw/upi_v2.csv
 """
 import argparse
+import itertools
 import random
 import re
 import string
@@ -96,9 +97,25 @@ def make_users(n_users):
     return users, p2p_pool, merch_w
 
 
-def make_mules(k=40):
-    """Half look suspicious, half look like normal personal VPAs (hard to spot by text)."""
-    return [scam_vpa() if i % 2 == 0 else person_vpa() for i in range(k)]
+def make_mules(k=160):
+    """Mule accounts WITH A LIFECYCLE: each is active for only 8-20 days, then abandoned.
+    ~35% have scam-looking names, the rest look like ordinary personal VPAs.
+    New mules keep appearing over time, so a blacklist learned on old data goes stale."""
+    mules = []
+    for _ in range(k):
+        start = random.randint(0, 85)
+        mules.append(dict(vpa=scam_vpa() if random.random() < 0.35 else person_vpa(),
+                          start=start, end=start + random.randint(8, 20)))
+    return mules
+
+
+def active_mule(mules, day):
+    cand = [m for m in mules if m["start"] <= day <= m["end"]]
+    return random.choice(cand or mules)["vpa"]
+
+
+def day_of(ts):
+    return (ts - START).days
 
 
 # ----------------------------------------------------------------------------
@@ -134,7 +151,7 @@ def rand_ts(day=None, hours=None, any_hour=False):
 # ----------------------------------------------------------------------------
 # Legitimate behaviour
 # ----------------------------------------------------------------------------
-def gen_legit(n, users, p2p_pool, merch_w):
+def gen_legit(n, users, p2p_pool, merch_w, mule_vpas):
     rows = []
     weights = np.array([u["activity"] for u in users])
     weights /= weights.sum()
@@ -158,7 +175,7 @@ def gen_legit(n, users, p2p_pool, merch_w):
             amt = min(max(np.random.lognormal(np.log(cap / 4), 0.7), 10), cap)
             scen = "Legit New Merchant"
         elif r < 0.92:                                      # new person-to-person
-            vpa = random.choice(p2p_pool)
+            vpa = random.choice(mule_vpas) if random.random() < 0.12 else random.choice(p2p_pool)
             amt = min(max(np.random.lognormal(np.log(u["scale"]), 0.8), 20), 30000)
             scen = "Legit New P2P"
         elif r < 0.97:                                      # large one-off (rent, hospital, appliance)
@@ -189,8 +206,8 @@ def collect_text(amt, vpa):
 
 
 def pat_mule_fan_in(users, mules):
-    mule = random.choice(mules)
     day = random.randint(0, 89)
+    mule = active_mule(mules, day)
     base = rand_ts(day, any_hour=True)
     rows = []
     for u in random.sample(users, random.randint(5, 12)):
@@ -205,7 +222,7 @@ def pat_mule_fan_in(users, mules):
 def pat_burst(users, mules):
     u = random.choice(users)
     base = rand_ts(any_hour=True)
-    vpas = random.sample(mules, random.randint(1, 3))
+    vpas = list({active_mule(mules, day_of(base)) for _ in range(random.randint(1, 3))})
     rows = []
     for _ in range(random.randint(5, 8)):
         ts = base + timedelta(seconds=random.randint(0, 600))
@@ -217,13 +234,13 @@ def pat_burst(users, mules):
 
 def pat_device_ring(users, mules):
     ring_device = f"F{random.randint(1, 999):04d}"
-    base_day = random.randint(0, 85)
+    base_day = next(RING_DAYS)          # rings are spread evenly over the 90 days
     rows = []
     for u in random.sample(users, random.randint(3, 5)):
         for _ in range(random.randint(2, 4)):
             ts = rand_ts(base_day + random.randint(0, 3), hours=(0, 6) if random.random() < 0.6 else (10, 20))
             amt = random.uniform(5000, 90000)
-            vpa = random.choice(mules)
+            vpa = active_mule(mules, day_of(ts))
             rows.append(row(ts, u, vpa, amt, debit_text(u, ts, amt, vpa), u["bank"][1],
                             "Shared-Device Ring", 1, device=ring_device))
     return rows
@@ -231,8 +248,8 @@ def pat_device_ring(users, mules):
 
 def pat_probe_drain(users, mules):
     u = random.choice(users)
-    vpa = random.choice(mules)
     ts = rand_ts(any_hour=True)
+    vpa = active_mule(mules, day_of(ts))
     probe = random.uniform(1, 10)
     rows = [row(ts, u, vpa, probe, debit_text(u, ts, probe, vpa), u["bank"][1], "Probe Then Drain", 1)]
     ts2 = ts + timedelta(minutes=random.randint(5, 40))
@@ -256,7 +273,7 @@ def pat_phishing(users, mules):
     rows = [row(ts, u, None, 0, text, bad_header(), "Phishing", 1)]
     if random.random() < 0.35:                               # victim falls for it -> drain
         ts2 = ts + timedelta(minutes=random.randint(10, 300))
-        amt, vpa = random.uniform(5000, 80000), random.choice(mules)
+        amt, vpa = random.uniform(5000, 80000), active_mule(mules, day_of(ts2))
         rows.append(row(ts2, u, vpa, amt, debit_text(u, ts2, amt, vpa), u["bank"][1], "Phishing", 1))
     return rows
 
@@ -266,7 +283,7 @@ def pat_stealth(users, mules):
     u = random.choice(users)
     ts = rand_ts(hours=(10, 19))
     amt = random.uniform(500, 15000)
-    vpa = random.choice(mules)
+    vpa = active_mule(mules, day_of(ts))
     return [row(ts, u, vpa, amt, debit_text(u, ts, amt, vpa), u["bank"][1], "Stealth Fraud", 1)]
 
 
@@ -274,7 +291,14 @@ PATTERNS = [(pat_mule_fan_in, 0.28), (pat_burst, 0.14), (pat_device_ring, 0.14),
             (pat_probe_drain, 0.10), (pat_phishing, 0.20), (pat_stealth, 0.14)]
 
 
+RING_DAYS = itertools.cycle([0])
+
+
 def gen_fraud(n_fraud, users, mules):
+    global RING_DAYS
+    days = list(range(0, 87, 4))
+    random.shuffle(days)
+    RING_DAYS = itertools.cycle(days)
     rows = []
     for fn, share in PATTERNS:
         target, got = int(n_fraud * share), 0
@@ -318,7 +342,7 @@ def main():
     users, p2p_pool, merch_w = make_users(a.users)
     mules = make_mules()
     fraud = gen_fraud(int(a.n * a.fraud_rate), users, mules)
-    legit = gen_legit(a.n - len(fraud), users, p2p_pool, merch_w)
+    legit = gen_legit(a.n - len(fraud), users, p2p_pool, merch_w, [m['vpa'] for m in mules])
 
     df = pd.DataFrame(legit + fraud).sort_values("timestamp").reset_index(drop=True)
     df.insert(0, "txn_id", [f"T{i + 1:06d}" for i in range(len(df))])
