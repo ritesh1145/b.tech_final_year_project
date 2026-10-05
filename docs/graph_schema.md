@@ -40,3 +40,18 @@ cannot detect fraud, which is why time-windowed features are used.
 
 ## Example graph
 ![example](images/example_graph.png)
+
+## Example subgraphs (from the real dataset)
+![example](images/example_graph.png)
+
+## Feature behaviour per fraud scenario
+![scenario features](images/scenario_features.png)
+
+Full table: [scenario_feature_analysis.md](scenario_feature_analysis.md)
+
+### Findings
+- Rapid Burst is caught by g_user_txn_count_10min (2.58 vs 0.01).
+- Shared-Device Ring is caught by g_device_distinct_users (3.36 vs about 1.08).
+- Mule Fan-In shows up in g_vpa_distinct_payers_24h (4.22) and g_vpa_txn_count_1h (1.25).
+- Phishing rows have no payee VPA, so graph features carry almost no signal; the text model must catch them.
+- Stealth Fraud is the hardest case: only g_user_is_new_vpa fires (0.97), and legitimate "New P2P" payments score 0.99 on the same feature.
