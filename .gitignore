@@ -6,3 +6,4 @@ node_modules/
 *.pkl
 .DS_Store
 venv311/
+venv312/
