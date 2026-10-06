@@ -17,3 +17,6 @@ button.ghost { background: #e3e9f2; color: #1b2430; }
 .bar-bg { background: #e8ecf1; height: 8px; border-radius: 4px; margin-top: 4px; }
 .bar { height: 8px; border-radius: 4px; }
 .hist { display: flex; justify-content: space-between; background: #fff; padding: 8px 12px; border-radius: 8px; margin: 6px 0; cursor: pointer; font-size: 13px; }
+select { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #c8d0d9; font-size: 13px; background: #fff; }
+.truth { background: #fff7e0; border-radius: 6px; padding: 6px 10px; font-size: 13px; display: inline-block; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }

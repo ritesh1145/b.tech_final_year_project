@@ -24,6 +24,10 @@ class Factor(BaseModel):
 
 class AnalyzeResponse(BaseModel):
     id: int
+    mode: str = "text_only"               # text_only | full_context
+    base_value: Optional[float] = None    # SHAP base value (log-odds)
+    explanation_method: str = "SHAP (TreeExplainer)"
+    ground_truth: Optional[dict] = None   # demo only: real label of a sample transaction
     risk_score: float
     risk_band: str                        # Low / Medium / High
     parsed: ParsedSMS
