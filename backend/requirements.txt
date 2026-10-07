@@ -7,3 +7,6 @@ scikit-learn
 xgboost
 shap
 joblib
+# optional - only for GraphSAGE edge importance (the app works without them):
+# torch
+# torch_geometric

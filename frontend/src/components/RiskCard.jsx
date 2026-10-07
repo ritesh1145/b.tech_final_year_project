@@ -1,3 +1,4 @@
+import GraphView from "./GraphView";
 const COLORS = { Low: "#2e9e5b", Medium: "#e0a100", High: "#d63a2f" };
 const MODE = {
   text_only: "Text-only model (SMS content, 10 features)",
@@ -46,13 +47,15 @@ export default function RiskCard({ result }) {
         Values are SHAP contributions in log-odds; they add up (with a base of {result.base_value}) to the model's output.
       </p>
 
+      {result.graph_evidence && <GraphView graph={result.graph_evidence} />}
+
       <h3>Extracted details</h3>
       <p className="small">
         Amount: {p.amount ?? "-"} | Payee: {p.vpa ?? "-"} | Type: {p.txn_type} |
         Link/phone: {p.contains_url_or_phone ? "yes" : "no"} | Urgency: {p.urgency_score}/5
       </p>
       <p className="small muted">
-        Graph evidence: {result.graph_evidence ? "available" : "coming soon (GraphSAGE)"} | model: {result.model_version}
+        Graph evidence: {result.graph_evidence ? "shown above" : "only for replayed transactions (needs a known user)"} | model: {result.model_version}
       </p>
     </div>
   );
