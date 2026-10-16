@@ -12,7 +12,7 @@ from schemas import SMSRequest, AnalyzeResponse
 from services.sms_parser import parse_sms
 from services.scoring import score_sms, band as rule_band, MODEL_VERSION as RULE_VERSION
 from services.ml_service import SERVICE
-from services import graph_service
+from services import graph_service, category_service
 
 app = FastAPI(title="UPI Fraud XAI API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -28,7 +28,8 @@ def _store(result: AnalyzeResponse, sms_text: str):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "models_loaded": SERVICE.ready, "error": SERVICE.error or None,
-            "graph_evidence": graph_service.EVENTS is not None, "graph_importance": graph_service.HAS_IMPORTANCE,
+            "graph_evidence": graph_service.EVENTS is not None,
+            "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE,
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
 
 
@@ -39,9 +40,12 @@ def analyze_sms(req: SMSRequest):
     parsed = parse_sms(req.sms_text)
     if SERVICE.ready:
         p, factors, base, band, _ = SERVICE.analyze_text(req.sms_text, parsed)
+        cat = category_service.classify("text", SERVICE.text_features(req.sms_text, parsed), req.sms_text,
+                                        parsed.contains_url_or_phone, req.sender_header, factors, band,
+                                        parsed.txn_type)
         result = AnalyzeResponse(id=len(HISTORY) + 1, mode="text_only", risk_score=round(p, 3), risk_band=band,
                                  parsed=parsed, top_factors=factors, base_value=base, graph_evidence=None,
-                                 model_version="xgboost-text-v1")
+                                 model_version="xgboost-text-v1", **cat)
     else:                                                  # fallback so the demo never dies
         score, factors = score_sms(parsed, req.sms_text)
         result = AnalyzeResponse(id=len(HISTORY) + 1, risk_score=score, risk_band=rule_band(score), parsed=parsed,
@@ -67,12 +71,15 @@ def analyze_txn(txn_id: str):
         raise HTTPException(status_code=404, detail="unknown txn_id")
     (p, factors, base, band, _), r = out
     parsed = parse_sms(r.sms_text)
+    cat = category_service.classify("full", SERVICE.feat.loc[[txn_id]], r.sms_text, parsed.contains_url_or_phone,
+                                    r.sender_header, factors, band, parsed.txn_type)
     result = AnalyzeResponse(id=len(HISTORY) + 1, mode="full_context", risk_score=round(p, 3), risk_band=band,
                              parsed=parsed, top_factors=factors, base_value=base,
                              graph_evidence=graph_service.evidence_for_txn(txn_id),
                              model_version="xgboost-full-v1",
                              ground_truth={"is_fraud": int(r.is_fraud), "scenario": r.fraud_scenario,
-                                           "user_id": r.user_id, "receiver_vpa": None if r.receiver_vpa != r.receiver_vpa else r.receiver_vpa})
+                                           "user_id": r.user_id, "receiver_vpa": None if r.receiver_vpa != r.receiver_vpa else r.receiver_vpa},
+                             **cat)
     _store(result, r.sms_text)
     return result
 

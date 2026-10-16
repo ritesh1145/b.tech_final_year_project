@@ -34,3 +34,7 @@ class AnalyzeResponse(BaseModel):
     top_factors: List[Factor]
     graph_evidence: Optional[dict] = None  # filled once GraphSAGE exists
     model_version: str
+    stage: Optional[str] = None           # pre_payment | post_payment
+    severity: Optional[str] = None        # Low / Medium / High / Critical (Critical = High after payment)
+    category: Optional[dict] = None       # fraud type C1-C9, only for Medium or higher
+    advice: Optional[dict] = None         # playbook text (en / hi) and actions
