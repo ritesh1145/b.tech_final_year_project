@@ -30,3 +30,7 @@ select { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #c8d0d
 .ctype { background: #1b2430; color: #fff; border-radius: 4px; padding: 2px 6px; font-size: 12px; font-weight: 700; }
 .lang button { padding: 4px 10px; font-size: 12px; margin-left: 4px; }
 .chip { background: #e3e9f2; border-radius: 14px; padding: 4px 10px; font-size: 12px; }
+.feedback { border-top: 1px solid #e3e8ee; margin-top: 14px; padding-top: 10px; }
+button.danger { color: #8e1b14; }
+.note.warn { background: #fff3f2; color: #8e1b14; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+.tag { background: #e3e9f2; border-radius: 10px; padding: 1px 8px; font-size: 11px; font-weight: 600; margin-right: 6px; }

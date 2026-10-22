@@ -67,14 +67,17 @@ export default function App() {
       </select>
 
       {error && <p className="error">{error}</p>}
-      {result && <RiskCard result={result} />}
+      {result && <RiskCard result={result} onSaved={refreshHistory} />}
 
       <h3>Recent checks</h3>
       {history.length === 0 && <p className="muted small">Nothing yet.</p>}
       {history.map((h) => (
         <div key={h.id} className="hist" onClick={() => setResult(h)}>
           <span>#{h.id} {h.sms_text.slice(0, 60)}...</span>
-          <b>{h.risk_band} ({(h.risk_score * 100).toFixed(0)}%)</b>
+          <b>
+            {h.feedback_label && <span className="tag">{h.feedback_label === "fraud" ? "confirmed fraud" : "marked safe"}</span>}
+            {h.risk_band} ({(h.risk_score * 100).toFixed(0)}%)
+          </b>
         </div>
       ))}
     </div>
