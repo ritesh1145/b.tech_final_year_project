@@ -3,28 +3,90 @@ UPI Fraud XAI - backend.
 Run (from the backend folder):  uvicorn main:app --reload      Docs: http://127.0.0.1:8000/docs
 Storage: MongoDB from docker-compose.yml (docker compose up -d); falls back to in-memory if it is not running.
 """
+import asyncio
+import logging
 import time
+from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from schemas import ActionIn, AnalyzeResponse, FeedbackIn, ReportVpaIn, SMSRequest
+from schemas import ActionIn, AlertMessage, AnalyzeResponse, FeedbackIn, ReportVpaIn, SMSRequest
 from services.sms_parser import parse_sms
 from services.scoring import score_sms, band as rule_band, MODEL_VERSION as RULE_VERSION
 from services.ml_service import SERVICE
-from services import graph_service, category_service, storage
+from services import graph_service, category_service, storage, results_service
 
-app = FastAPI(title="UPI Fraud XAI API", version="0.3.0")
+log = logging.getLogger("upi")
+
+
+class ConnectionManager:
+    """Open /ws/alerts sockets. The analyze endpoints are sync (they run in a worker thread), so they
+    hand the broadcast to the event loop captured at startup with run_coroutine_threadsafe."""
+
+    def __init__(self):
+        self.clients: set = set()
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
+
+    async def connect(self, ws: WebSocket):
+        await ws.accept()
+        self.clients.add(ws)
+
+    def disconnect(self, ws: WebSocket):
+        self.clients.discard(ws)
+
+    async def broadcast(self, msg: dict):
+        for ws in list(self.clients):
+            try:
+                await ws.send_json(msg)
+            except Exception:                            # noqa: BLE001 - a dead socket is just dropped
+                self.disconnect(ws)
+
+    def publish(self, msg: dict):
+        """Called from sync code. Never raises: a broken socket must not break an analyze request."""
+        try:
+            if self.loop and self.clients:
+                asyncio.run_coroutine_threadsafe(self.broadcast(msg), self.loop)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("alert broadcast failed: %s", e)
+
+
+manager = ConnectionManager()
+ALERT_BANDS = {"Medium", "High", "Critical"}
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    manager.loop = asyncio.get_running_loop()
+    yield
+
+
+app = FastAPI(title="UPI Fraud XAI API", version="0.4.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
 
+def _alert(result: AnalyzeResponse, sms_text: str, payee: Optional[str], created_at) -> dict:
+    cat = result.category or {}
+    return AlertMessage(pred_id=result.id, created_at=created_at.isoformat(), risk_band=result.risk_band,
+                        severity=result.severity or result.risk_band, risk_score=result.risk_score,
+                        mode=result.mode, category=cat.get("primary"), category_name=cat.get("primary_name"),
+                        sms_preview=(sms_text or "")[:80], payee_vpa=payee).model_dump()
+
+
 def _store(result: AnalyzeResponse, *, mode, sms_text, user_id, payee, features, t0, txn_id=None):
-    """Saves the prediction with its feature snapshot, SHAP reasons and (for 7 days) the raw SMS."""
+    """Saves the prediction with its feature snapshot, SHAP reasons and (for 7 days) the raw SMS,
+    then pushes Medium-or-higher checks to the live alerts page."""
     result.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-    storage.save_prediction(result.id, result.model_dump(), mode=mode, user_id=user_id, payee=payee,
-                            features=features, sms_text=sms_text, txn_id=txn_id, latency_ms=result.latency_ms)
+    created_at = storage.save_prediction(result.id, result.model_dump(), mode=mode, user_id=user_id, payee=payee,
+                                         features=features, sms_text=sms_text, txn_id=txn_id,
+                                         latency_ms=result.latency_ms)
+    if result.risk_band in ALERT_BANDS or result.severity in ALERT_BANDS:
+        try:
+            manager.publish(_alert(result, sms_text, payee, created_at or storage.now()))
+        except Exception as e:                           # noqa: BLE001
+            log.warning("could not build alert: %s", e)
     return result
 
 
@@ -146,8 +208,15 @@ def delete_my_data(user_id: str):
 
 # ---------------- history and stats ----------------
 @app.get("/api/history")
-def history(limit: int = 20, level: Optional[str] = None, unlabelled: bool = False):
-    return storage.history(limit=limit, level=level, unlabelled=unlabelled)
+def history(limit: int = 20, level: Optional[str] = None, unlabelled: bool = False, category: Optional[str] = None,
+            date_from: Optional[str] = None, date_to: Optional[str] = None, mode: Optional[str] = None):
+    """level: Low / Medium / High, or several with commas (Medium,High). category: C1-C9.
+    date_from / date_to: ISO dates (date_to includes that whole day). mode: text_only / full_context."""
+    try:
+        return storage.history(limit=limit, level=level, unlabelled=unlabelled, category=category,
+                               date_from=date_from, date_to=date_to, mode=mode)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="date_from / date_to must be ISO dates (YYYY-MM-DD)")
 
 
 @app.get("/api/history/{item_id}")
@@ -159,13 +228,47 @@ def history_item(item_id: str):
 
 
 @app.get("/api/graph/{vpa}")
-def graph_evidence(vpa: str):
+def graph_evidence(vpa: str, optional: bool = False):
+    """optional=true: answer 200 with null (not 404) when the VPA is not in the data - for the graph page."""
     ev = graph_service.evidence_for_vpa(vpa)
     if ev is None:
+        if optional:
+            return None
         raise HTTPException(status_code=404, detail="no payments to this VPA in the data")
+    for n in ev["nodes"]:                                # mark payees that users reported / confirmed as fraud
+        e = storage.entity_risk(n["id"]) if n["type"] == "vpa" else None
+        n["suspicious"] = bool(e and (e["reports"] > 0 or e["confirmed_fraud"] > 0))
     return ev
 
 
 @app.get("/api/stats")
 def stats():
     return storage.stats()
+
+
+# ---------------- dashboard (Phase 7.1) ----------------
+@app.get("/api/trends")
+def trends(days: int = 30):
+    """Per day: checks by risk level, by fraud type (C1-C9) and feedback labels. [] when empty."""
+    return storage.trends(days=days)
+
+
+@app.get("/api/models")
+def models():
+    """Offline metrics from docs/results_*.{csv,md} plus how many stored checks each model version made."""
+    return {"risk_models": results_service.risk_models(), "categorizer": results_service.categorizer(),
+            "predictions_per_version": storage.predictions_per_model()}
+
+
+@app.websocket("/ws/alerts")
+async def ws_alerts(ws: WebSocket):
+    """Live feed of every Medium / High / Critical check (see AlertMessage in schemas.py)."""
+    manager.loop = manager.loop or asyncio.get_running_loop()
+    await manager.connect(ws)
+    try:
+        while True:
+            await ws.receive_text()                      # clients may send pings; we only push
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        manager.disconnect(ws)

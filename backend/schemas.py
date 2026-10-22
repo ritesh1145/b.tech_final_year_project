@@ -59,5 +59,19 @@ class ReportVpaIn(BaseModel):
     user_id: Optional[str] = None
 
 
+class AlertMessage(BaseModel):
+    """One message on /ws/alerts: a Medium / High / Critical check, small enough for a live list."""
+    pred_id: str
+    created_at: str
+    risk_band: str
+    severity: Optional[str] = None
+    risk_score: float
+    mode: Optional[str] = None
+    category: Optional[str] = None        # C1-C9
+    category_name: Optional[str] = None
+    sms_preview: str = ""                 # first 80 characters
+    payee_vpa: Optional[str] = None
+
+
 class ActionIn(BaseModel):
     action: Literal["cancelled", "paid_anyway", "ignored", "reported"]
