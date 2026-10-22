@@ -30,9 +30,12 @@ If MongoDB is not running, the API falls back to an in-memory database and keeps
 | GET | `/api/entity/{vpa}/risk` | reputation and category history of a payee |
 | PATCH | `/api/predictions/{pred_id}/action` | what the user did (cancelled, paid_anyway, ...) |
 | GET | `/api/predictions/{pred_id}` | stored prediction + explanation + feedback |
-| GET | `/api/history?level=&unlabelled=` | recent checks (for history / review queue) |
+| GET | `/api/history?level=&unlabelled=&category=&date_from=&date_to=&mode=` | recent checks (for history / review queue); filters in `docs/dashboard.md` |
 | DELETE | `/api/users/{user_id}/data` | "delete my data" |
 | GET | `/api/stats` | counts by risk level and feedback label |
+| GET | `/api/trends?days=30` | per-day counts by risk level, fraud type and feedback label (dashboard) |
+| GET | `/api/models` | offline model metrics from `docs/results_*` + stored predictions per model version |
+| WS | `/ws/alerts` | live push of every Medium / High / Critical check |
 
 ## Privacy decisions
 - User ids and VPAs are stored only as salted HMAC-SHA256 hashes; the salt (`HASH_SALT`) lives in an

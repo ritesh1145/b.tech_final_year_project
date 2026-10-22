@@ -122,6 +122,7 @@ def save_prediction(pred_id: str, response: dict, *, mode: str, user_id: Optiona
                                 "$addToSet": {"payers": user_hash}, "$inc": {"checks": 1},
                                 "$set": {"last_seen": t}}, upsert=True)
         _refresh_entity(payee_hash)
+    return t
 
 
 def _refresh_entity(entity_hash: str):
@@ -187,22 +188,50 @@ def entity_risk(vpa: Optional[str]) -> Optional[dict]:
             "checks": e.get("checks", 0), "category_counts": e.get("category_counts", {})}
 
 
+SMS_DELETED = "(SMS text deleted after 7 days)"
+
+
 def _history_row(p: dict) -> dict:
     raw = DB.raw_sms.find_one({"pred_id": p["pred_id"]}, {"_id": 0}) or {}
-    resp = raw.get("response") or {"id": p["pred_id"], "risk_score": p["scores"]["risk"],
-                                   "risk_band": p["risk_level"], "top_factors": [], "parsed": {}}
-    return {**resp, "sms_text": raw.get("sms_text", "(SMS text deleted after 7 days)"),
+    resp = raw.get("response")
+    if not resp:                                         # raw SMS expired: rebuild what we can from the other collections
+        ex = DB.explanations.find_one({"pred_id": p["pred_id"]}, {"_id": 0}) or {}
+        resp = {"id": p["pred_id"], "mode": p.get("mode", "text_only"), "risk_score": p["scores"]["risk"],
+                "risk_band": p["risk_level"], "severity": p.get("severity"), "stage": p.get("stage"),
+                "category": p.get("category"), "model_version": p.get("model_version"),
+                "top_factors": ex.get("shap_values", []), "base_value": ex.get("base_value"),
+                "parsed": {"txn_type": "unknown"}}
+    return {**resp, "sms_text": raw.get("sms_text", SMS_DELETED), "sms_deleted": "sms_text" not in raw,
             "created_at": p["created_at"].isoformat(), "user_action": p.get("user_action"),
             "feedback_label": p.get("feedback_label")}
 
 
-def history(limit: int = 20, level: Optional[str] = None, unlabelled: bool = False):
-    """Recent checks for the page. The full response is only kept for 7 days (raw_sms TTL)."""
+def _day(s: Optional[str], end: bool = False) -> Optional[datetime]:
+    """'2026-10-22' -> that midnight; for date_to the next midnight, so the whole day is included."""
+    if not s:
+        return None
+    d = datetime.fromisoformat(s)
+    return d + timedelta(days=1) if end and len(s) <= 10 else d
+
+
+def history(limit: int = 20, level: Optional[str] = None, unlabelled: bool = False, category: Optional[str] = None,
+            date_from: Optional[str] = None, date_to: Optional[str] = None, mode: Optional[str] = None):
+    """Recent checks for the page. The full response is only kept for 7 days (raw_sms TTL).
+    level may be one band or several separated by commas (e.g. "Medium,High")."""
     q = {}
     if level:
-        q["risk_level"] = level
+        levels = [x.strip() for x in level.split(",") if x.strip()]
+        q["risk_level"] = levels[0] if len(levels) == 1 else {"$in": levels}
     if unlabelled:
         q["feedback_label"] = None
+    if category:
+        q["category.primary"] = category
+    if mode:
+        q["mode"] = mode
+    start, end = _day(date_from), _day(date_to, end=True)
+    if start or end:
+        q["created_at"] = {**({"$gte": start} if start else {}), **({"$lt": end} if end else {})}
+    limit = max(1, min(limit, 500))
     return [_history_row(p) for p in DB.predictions.find(q, {"_id": 0}).sort("created_at", -1).limit(limit)]
 
 
@@ -227,6 +256,35 @@ def stats() -> dict:
     return {"total": DB.predictions.count_documents({}), "by_band": by_level, "feedback": by_label,
             "entities": DB.entities.count_documents({}),
             "last_week": DB.predictions.count_documents({"created_at": {"$gte": now() - timedelta(days=7)}})}
+
+
+def trends(days: int = 30) -> list:
+    """Per day: checks by risk level, by fraud type and feedback labels. [] when nothing is stored."""
+    since = now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=max(days, 1) - 1)
+    day = {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}}
+    out = {}
+
+    def row(d):
+        return out.setdefault(d, {"date": d, "total": 0, "by_level": {}, "by_category": {}, "feedback": {}})
+
+    for g in DB.predictions.aggregate([{"$match": {"created_at": {"$gte": since}}},
+                                       {"$group": {"_id": {"day": day, "level": "$risk_level"}, "n": {"$sum": 1}}}]):
+        r = row(g["_id"]["day"])
+        r["by_level"][g["_id"]["level"]] = g["n"]
+        r["total"] += g["n"]
+    for g in DB.predictions.aggregate([{"$match": {"created_at": {"$gte": since}, "category.primary": {"$ne": None}}},
+                                       {"$group": {"_id": {"day": day, "cat": "$category.primary"}, "n": {"$sum": 1}}}]):
+        if g["_id"].get("cat"):                          # mongomock omits a missing key instead of null
+            row(g["_id"]["day"])["by_category"][g["_id"]["cat"]] = g["n"]
+    for g in DB.feedback.aggregate([{"$match": {"created_at": {"$gte": since}}},
+                                    {"$group": {"_id": {"day": day, "label": "$label"}, "n": {"$sum": 1}}}]):
+        row(g["_id"]["day"])["feedback"][g["_id"]["label"]] = g["n"]
+    return [out[d] for d in sorted(out)]
+
+
+def predictions_per_model() -> list:
+    return [{"model_version": d["_id"], "predictions": d["n"]} for d in DB.predictions.aggregate(
+        [{"$group": {"_id": "$model_version", "n": {"$sum": 1}}}, {"$sort": {"n": -1}}])]
 
 
 def info() -> dict:
