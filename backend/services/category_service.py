@@ -16,12 +16,14 @@ from schemas import Factor
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ml" / "categorize"))
+sys.path.insert(0, str(ROOT / "ml"))
 from categorizer import categorize  # noqa: E402
+from config import path  # noqa: E402  (model folder from config.yaml)
 
 PLAYBOOK = json.loads((ROOT / "backend" / "playbooks" / "playbook_v1.json").read_text(encoding="utf-8"))
 MODELS, ERROR = {}, ""
 try:
-    MODELS = {m: joblib.load(ROOT / "ml" / "models" / f"cat_{m}.joblib") for m in ("text", "full")}
+    MODELS = {m: joblib.load(Path(path("out", "models")) / f"cat_{m}.joblib") for m in ("text", "full")}
 except Exception as e:                                   # noqa: BLE001 - rules + playbook still work
     ERROR = f"{type(e).__name__}: {e}"
 

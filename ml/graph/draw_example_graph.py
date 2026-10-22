@@ -3,15 +3,21 @@ draw_example_graph.py - draws a small REAL subgraph from the dataset for the rep
 
 Left: a mule VPA that received money from several victims (mule fan-in).
 Right: one fraud device shared by several accounts (shared-device ring).
-Writes docs/images/example_graph.png
+Writes <out.images>/example_graph.png
 """
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import networkx as nx
+import os
+import sys
+
 import pandas as pd
 
-d = pd.read_csv("data/raw/upi_v2.csv", parse_dates=["timestamp"])
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import path  # noqa: E402
+
+d = pd.read_csv(path("data", "raw"), parse_dates=["timestamp"])
 fraud = d[d.is_fraud == 1]
 
 G = nx.DiGraph()
@@ -46,5 +52,5 @@ plt.legend(handles=[plt.Line2D([], [], marker="o", ls="", color=c, label=k)
 plt.title("Example fraud subgraphs: mule fan-in (red VPA) and shared-device ring (green)")
 plt.axis("off")
 plt.tight_layout()
-plt.savefig("docs/images/example_graph.png", dpi=150)
-print(f"mule VPA: {mule} | ring device: {dev}\nSaved docs/images/example_graph.png")
+plt.savefig(f"{path('out', 'images')}/example_graph.png", dpi=150)
+print(f"mule VPA: {mule} | ring device: {dev}\nSaved {path('out', 'images')}/example_graph.png")

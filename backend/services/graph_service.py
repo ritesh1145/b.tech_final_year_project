@@ -10,17 +10,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ml" / "graph"))
+sys.path.insert(0, str(ROOT / "ml"))
+from config import path  # noqa: E402  (data paths from config.yaml)
 
 EVENTS, ERROR, HAS_IMPORTANCE = None, "", False
 try:
     from evidence import build_evidence, load_events
-    EVENTS = load_events(str(ROOT / "data" / "raw" / "upi_v2.csv"))
+    EVENTS = load_events(path("data", "raw"))
 except Exception as e:                                   # noqa: BLE001
     ERROR = f"{type(e).__name__}: {e}"
 
 try:
     from edge_importance import edge_importance
-    HAS_IMPORTANCE = (ROOT / "ml" / "models" / "graphsage.pt").exists()
+    HAS_IMPORTANCE = (Path(path("out", "models")) / "graphsage.pt").exists()
 except Exception:                                        # torch not installed -> skip importance
     HAS_IMPORTANCE = False
 

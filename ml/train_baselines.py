@@ -1,7 +1,7 @@
 """
 train_baselines.py - time-aware baselines, feature-group ablation, imbalance comparison.
 
-Split (by TIME, never random):  train = first 60 days | validation = next 15 | test = last 15.
+Split (by TIME, never random): fractions from config.yaml (90 days -> 0-59 | 60-74 | 75-89).
 Decision threshold is chosen on VALIDATION (best F1) and then frozen for the TEST set.
 Writes docs/results.md, docs/results_*.csv and models/xgb_abc.joblib (used by the API/SHAP).
 
@@ -22,11 +22,14 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
+from config import load_config, path, split_masks, split_ranges
+
 warnings.filterwarnings("ignore")
-SEEDS = [42, 43, 44]
-df = pd.read_csv("data/processed/features.csv", parse_dates=["timestamp"])
-day = (df["timestamp"] - df["timestamp"].min()).dt.days
-train, val, test = df[day < 60], df[(day >= 60) & (day < 75)], df[day >= 75]
+SEEDS = load_config()["seeds"]
+MODELS, DOCS = path("out", "models"), path("out", "docs")
+df = pd.read_csv(path("data", "features"), parse_dates=["timestamp"])
+TR, VA, TE = split_masks(df["timestamp"])
+train, val, test = df[TR], df[VA], df[TE]
 
 A = [c for c in df if c.startswith("a_")]
 B = [c for c in df if c.startswith("b_")]
@@ -123,18 +126,19 @@ t0 = time.perf_counter()
 for _ in range(200):
     model.predict_proba(one)
 latency = (time.perf_counter() - t0) / 200 * 1000
-joblib.dump({"model": model, "features": ALL, "threshold": thr}, "ml/models/xgb_abc.joblib")
+joblib.dump({"model": model, "features": ALL, "threshold": thr}, f"{MODELS}/xgb_abc.joblib")
 
 imp = pd.Series(model.feature_importances_.astype(float), index=ALL).sort_values(ascending=False).head(10).round(3)
 
 # ---------------- write report ----------------
-t_models.to_csv("docs/results_models.csv", index=False)
-t_abl.to_csv("docs/results_ablation.csv", index=False)
-t_imb.to_csv("docs/results_imbalance.csv", index=False)
-scen.to_csv("docs/results_by_scenario.csv", index=False)
+t_models.to_csv(f"{DOCS}/results_models.csv", index=False)
+t_abl.to_csv(f"{DOCS}/results_ablation.csv", index=False)
+t_imb.to_csv(f"{DOCS}/results_imbalance.csv", index=False)
+scen.to_csv(f"{DOCS}/results_by_scenario.csv", index=False)
+D_TR, D_VA, D_TE = split_ranges(df["timestamp"])
 rep = f"""# Baseline results (time-based split)
 
-Train: days 0-59 ({len(train)} rows, {train.is_fraud.mean():.1%} fraud) | Validation: days 60-74 ({len(val)}) | Test: days 75-89 ({len(test)}, {test.is_fraud.mean():.1%} fraud).
+Train: days {D_TR} ({len(train)} rows, {train.is_fraud.mean():.1%} fraud) | Validation: days {D_VA} ({len(val)}) | Test: days {D_TE} ({len(test)}, {test.is_fraud.mean():.1%} fraud).
 Mean ± std over 3 seeds. Threshold chosen on validation, applied unchanged to test. Primary metric: PR-AUC.
 
 ## 1. Model comparison (features A+B+C)
@@ -153,5 +157,5 @@ Threshold {thr:.3f} | false positives on test: {fp} legit transactions flagged |
 ## 5. Top-10 XGBoost features (gain importance)
 {md(imp.reset_index().rename(columns={'index': 'feature', 0: 'importance'}).round(3))}
 """
-open("docs/results.md", "w", encoding="utf-8").write(rep)
+open(f"{DOCS}/results.md", "w", encoding="utf-8").write(rep)
 print(rep)

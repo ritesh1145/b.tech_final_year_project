@@ -8,13 +8,17 @@ Python use:   from evidence import build_evidence, load_events
 CLI:          python ml/graph/evidence.py [txn_id]       (default: a fraud txn from the test period)
 """
 import json
+import os
 import sys
 
 import pandas as pd
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import path as cfg_path, split_masks  # noqa: E402
 
-def load_events(path="data/raw/upi_v2.csv"):
-    return pd.read_csv(path, parse_dates=["timestamp"]).sort_values("timestamp").set_index("txn_id")
+
+def load_events(path=None):
+    return pd.read_csv(path or cfg_path("data", "raw"), parse_dates=["timestamp"]).sort_values("timestamp").set_index("txn_id")
 
 
 def _ts(x):
@@ -81,6 +85,6 @@ def build_evidence(df, txn_id, max_payers=8, max_devices=5, max_payees=5):
 
 if __name__ == "__main__":
     events = load_events()
-    tid = sys.argv[1] if len(sys.argv) > 1 else events[(events.fraud_scenario == "Mule Fan-In")
-                                                       & (events.timestamp >= events.timestamp.min() + pd.Timedelta(days=75))].index[5]
+    test = split_masks(events.timestamp)[2]
+    tid = sys.argv[1] if len(sys.argv) > 1 else events[(events.fraud_scenario == "Mule Fan-In") & test].index[5]
     print(json.dumps(build_evidence(events, tid), indent=2)[:2500])
