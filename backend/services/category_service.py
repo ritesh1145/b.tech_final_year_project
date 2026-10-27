@@ -26,7 +26,7 @@ MODELS, ERROR = {}, ""
 try:
     MODELS = {m: joblib.load(Path(path("out", "models")) / f"cat_{m}.joblib") for m in ("text", "full")}
     for _b in MODELS.values():                           # one row per request (see ml_service.as_array)
-        _b["model"].set_params(n_jobs=1) pareekshit/dataset-v3
+        _b["model"].set_params(n_jobs=1)
 except Exception as e:                                   # noqa: BLE001 - rules + playbook still work
     ERROR = f"{type(e).__name__}: {e}"
 
