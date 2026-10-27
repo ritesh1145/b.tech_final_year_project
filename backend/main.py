@@ -94,7 +94,7 @@ def _store(result: AnalyzeResponse, *, mode, sms_text, user_id, payee, features,
 def health():
     return {"status": "ok", "models_loaded": SERVICE.ready, "error": SERVICE.error or None,
             "graph_evidence": graph_service.EVENTS is not None,
-            "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE,
+            "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE, "graph_importance_error": graph_service.IMPORTANCE_ERROR or None,
             "storage": storage.info(),
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
 

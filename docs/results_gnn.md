@@ -18,3 +18,8 @@ Mean ± std over 3 seeds. Threshold from validation. Primary metric: PR-AUC.
 | Rapid Burst | 36 | 0.778 |
 | Shared-Device Ring | 17 | 1.0 |
 | Stealth Fraud | 39 | 0.59 |
+
+## Dataset v3, live scoring and Experiment F
+Re-run on dataset v3, with edge importance (`ml/graph/edge_importance.py`), the Redis embedding cache
+(`ml/graph/embedding_cache.py`), live head-only scoring (`ml/graph/live_score.py`) and Experiment F
+(`ml/graph/experiment_f.py`): see [v3/results_gnn.md](v3/results_gnn.md). Experiment F needs `scenario_id`, which only v3 has.

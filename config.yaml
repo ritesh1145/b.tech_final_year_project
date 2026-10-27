@@ -1,0 +1,16 @@
+# One place for the dataset paths, the time split and the seeds (guide, Phase 1).
+# Every ml/ script and the backend read this file through ml/config.py.
+# To run on another dataset without touching this file:  UPI_CONFIG=config_v3.yaml python ml/<script>.py
+data:
+  raw: data/raw/upi_v2.csv
+  features: data/processed/features.csv
+  graph_features: data/processed/graph_features.csv
+  gnn_preds: data/processed/gnn_preds.csv
+split:                 # by time: train = first 66.7% of days, validation = next 16.7%, test = rest
+  train_frac: 0.667    # = days 0-59 of 90
+  val_frac: 0.167      # = days 60-74 of 90; test = days 75-89
+seeds: [42, 43, 44]
+out:                   # where models, reports and figures are written
+  models: ml/models
+  docs: docs
+  images: docs/images

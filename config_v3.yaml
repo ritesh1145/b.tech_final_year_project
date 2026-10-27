@@ -1,0 +1,17 @@
+# Dataset v3 (ml/generate_v3.py). Same split fractions as config.yaml, so 180 days give
+# train = days 0-119 | validation = 120-149 | test = 150-179.
+# Outputs go to separate folders, so the v2 results, models and the backend stay untouched.
+# Use:  UPI_CONFIG=config_v3.yaml python ml/<script>.py
+data:
+  raw: data/raw/upi_v3.csv
+  features: data/processed/v3/features.csv
+  graph_features: data/processed/v3/graph_features.csv
+  gnn_preds: data/processed/v3/gnn_preds.csv
+split:
+  train_frac: 0.667
+  val_frac: 0.167
+seeds: [42, 43, 44]
+out:
+  models: ml/models/v3
+  docs: docs/v3
+  images: docs/v3/images

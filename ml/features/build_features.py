@@ -10,14 +10,18 @@ Run:  python ml/features/build_features.py
 """
 import os
 import re
+import sys
 from collections import defaultdict, deque
 
 import numpy as np
 import pandas as pd
 
-RAW = "data/raw/upi_v2.csv"
-GRAPH = "data/processed/graph_features.csv"
-OUT = "data/processed/features.csv"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import path  # noqa: E402
+
+RAW = path("data", "raw")
+GRAPH = path("data", "graph_features")
+OUT = path("data", "features")
 
 SCAM_WORDS = ["refund", "winprize", "secure", "kyc", "cashback", "lottery", "verify", "support", "helpdesk", "reward"]
 APPS = ["GPay", "PhonePe", "Paytm", "BHIM", "AmazonPay", "Cred"]

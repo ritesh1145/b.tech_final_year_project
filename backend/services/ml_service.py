@@ -7,6 +7,7 @@ Two modes:
 """
 import math
 import re
+import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -17,9 +18,12 @@ import pandas as pd
 from schemas import Factor, ParsedSMS
 
 ROOT = Path(__file__).resolve().parents[2]            # project root
-MODELS = ROOT / "ml" / "models"
-FEATURES_CSV = ROOT / "data" / "processed" / "features.csv"
-RAW_CSV = ROOT / "data" / "raw" / "upi_v2.csv"
+sys.path.insert(0, str(ROOT / "ml"))
+from config import path, split_masks  # noqa: E402  (data paths + time split from config.yaml)
+
+MODELS = Path(path("out", "models"))
+FEATURES_CSV = Path(path("data", "features"))
+RAW_CSV = Path(path("data", "raw"))
 
 SCAM_WORDS = ["refund", "winprize", "secure", "kyc", "cashback", "lottery", "verify", "support", "helpdesk", "reward"]
 
@@ -134,7 +138,7 @@ class MLService:
 
     # ---------- full context ----------
     def samples(self, n: int = 24) -> list:
-        test_ids = self.feat[self.feat.timestamp >= self.feat.timestamp.min() + pd.Timedelta(days=75)]
+        test_ids = self.feat[split_masks(self.feat.timestamp)[2]]
         fr = test_ids[test_ids.is_fraud == 1]
         lg = test_ids[test_ids.is_fraud == 0]
         pick = pd.concat([fr.groupby("fraud_scenario").head(2), lg.sample(n=min(len(lg), 12), random_state=7)])

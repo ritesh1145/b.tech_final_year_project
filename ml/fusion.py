@@ -12,7 +12,7 @@ Rows compared (3 seeds):
   XGBoost A+B+C + GraphSAGE the full hybrid
 
 Run:  python ml/fusion.py            (needs data/processed/gnn_preds.csv from train_graphsage.py)
-Out:  docs/results_fusion.md
+Out:  <out.docs>/results_fusion.md
 """
 import numpy as np
 import pandas as pd
@@ -20,12 +20,14 @@ from sklearn.metrics import (average_precision_score, f1_score, precision_recall
                              precision_score, recall_score, roc_auc_score)
 from xgboost import XGBClassifier
 
-SEEDS = [42, 43, 44]
-df = pd.read_csv("data/processed/features.csv", parse_dates=["timestamp"])
-g = pd.read_csv("data/processed/gnn_preds.csv")
+from config import load_config, path, split_masks
+
+SEEDS = load_config()["seeds"]
+df = pd.read_csv(path("data", "features"), parse_dates=["timestamp"])
+g = pd.read_csv(path("data", "gnn_preds"))
 df = df.merge(g, on="txn_id", how="left")
-day = (df.timestamp - df.timestamp.min()).dt.days
-tr, va, te = df[day < 60], df[(day >= 60) & (day < 75)], df[day >= 75]
+TR, VA, TE = split_masks(df.timestamp)
+tr, va, te = df[TR], df[VA], df[TE]
 A = [c for c in df if c.startswith("a_")]; B = [c for c in df if c.startswith("b_")]
 C = [c for c in df if c.startswith("g_")]
 
@@ -90,5 +92,5 @@ Reading guide
 - `XGBoost A+B + GraphSAGE` vs `XGBoost A+B`: does the learned graph add value when handcrafted graph features are absent?
 - `XGBoost A+B+C + GraphSAGE` vs `XGBoost A+B+C`: does it add anything on top of the handcrafted graph features?
 """
-open("docs/results_fusion.md", "w", encoding="utf-8").write(rep)
+open(f"{path('out', 'docs')}/results_fusion.md", "w", encoding="utf-8").write(rep)
 print(rep)

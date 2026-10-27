@@ -9,12 +9,16 @@ IDEA
   Fine-grained recency (minutes/hours) is left to Ritesh's tabular g_* features; the GNN
   contributes learned multi-hop structure.
 
-SPLIT (identical to Ritesh's baselines)  day<60 train | 60-74 validation | >=75 test.
+SPLIT (identical to Ritesh's baselines) from config.yaml, e.g. 90 days: 0-59 train | 60-74 validation | 75-89 test.
+v3 data also has user_vpa: an account's own VPA node is linked to its user node, so money a payee
+forwards on (mule rings) is visible as a multi-hop path.
 Run:  python ml/graph/train_graphsage.py          (about 5-10 min on CPU)
-Out:  docs/results_gnn.md, data/processed/gnn_preds.csv, ml/models/graphsage.pt
+Out:  <out.docs>/results_gnn.md, <data.gnn_preds>, <out.models>/graphsage.pt
 """
 import argparse
+import os
 import random
+import sys
 import time
 
 import numpy as np
@@ -26,22 +30,29 @@ from sklearn.metrics import (average_precision_score, f1_score, precision_recall
                              precision_score, recall_score, roc_auc_score)
 from torch_geometric.nn import SAGEConv
 
-RAW = "data/raw/upi_v2.csv"
-SEEDS = [42, 43, 44]
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import load_config, path, split_days  # noqa: E402
+
+RAW = path("data", "raw")
+SEEDS = load_config()["seeds"]
 
 
 # ----------------------------------------------------------------------------- data
-def load():
-    df = pd.read_csv(RAW, parse_dates=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
+def load(raw=RAW):
+    df = pd.read_csv(raw, parse_dates=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
     df["day"] = (df.timestamp - df.timestamp.min()).dt.days
     users = {u: i for i, u in enumerate(sorted(df.user_id.unique()))}
-    vpas = {v: i for i, v in enumerate(sorted(df.receiver_vpa.dropna().unique()))}
+    vpa_names = set(df.receiver_vpa.dropna())
+    if "user_vpa" in df:                                             # v3: senders' own VPAs are nodes too
+        vpa_names |= set(df.user_vpa.dropna())
+    vpas = {v: i for i, v in enumerate(sorted(vpa_names))}
     devs = {d: i for i, d in enumerate(sorted(df.device_id.unique()))}
     U, V, D = len(users), len(vpas), len(devs)
     df["u"] = df.user_id.map(users)
     df["v"] = df.receiver_vpa.map(vpas).fillna(-1).astype(int)
     df["v"] = np.where(df.v >= 0, df.v + U, -1)
     df["d"] = df.device_id.map(devs) + U + V
+    df["own"] = (df.user_vpa.map(vpas) + U).astype(int) if "user_vpa" in df else -1   # account's own VPA
     df["log_amt"] = np.log1p(df.amount)
     df["night"] = (df.timestamp.dt.hour < 6).astype(float)
     return df, U + V + D, (U, V, D)
@@ -57,6 +68,10 @@ def snapshot(df, n_nodes, sizes, d):
     pv = past[past.v >= 0]
     for a, b, p in ((past.u.values, past.d.values, past), (pv.u.values, pv.v.values, pv)):
         src.append(a); dst.append(b); amt.append(p.log_amt.values); night.append(p.night.values)
+    po = past[past.own >= 0]
+    if len(po):                                                      # user <-> own VPA ("owns" edge)
+        src.append(po.u.values); dst.append(po.own.values)
+        amt.append(np.zeros(len(po))); night.append(np.zeros(len(po)))
     s, t = np.concatenate(src), np.concatenate(dst)
     am, ni = np.concatenate(amt), np.concatenate(night)
     if len(s):
@@ -122,8 +137,9 @@ def best_threshold(y, p):
 
 def run(df, snaps, tens, seed, epochs, use_edge_feats=True, verbose=False):
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
-    tr_days, va_days, te_days = list(range(0, 60)), list(range(60, 75)), list(range(75, 90))
-    pos = df[df.day < 60].is_fraud.mean()
+    tr_end, va_end, n_days = split_days(df.timestamp)
+    tr_days, va_days, te_days = list(range(0, tr_end)), list(range(tr_end, va_end)), list(range(va_end, n_days))
+    pos = df[df.day < tr_end].is_fraud.mean()
     pw = torch.tensor((1 - pos) / pos)
     model = GraphSAGEClassifier(use_edge_feats=use_edge_feats)
     opt = torch.optim.Adam(model.parameters(), lr=0.005, weight_decay=1e-5)
@@ -174,9 +190,11 @@ def main():
     t0 = time.time()
     df, n_nodes, sizes = load()
     print(f"nodes {n_nodes} (users {sizes[0]}, VPAs {sizes[1]}, devices {sizes[2]}) | txns {len(df)}")
-    snaps = {d: snapshot(df, n_nodes, sizes, d) for d in range(90)}
-    tens = {d: day_tensors(df, d) for d in range(90)}
-    print(f"built 90 daily snapshots in {time.time() - t0:.0f}s (day 89 graph: {snaps[89][1].shape[1] // 2} edges)")
+    n_days = split_days(df.timestamp)[2]
+    snaps = {d: snapshot(df, n_nodes, sizes, d) for d in range(n_days)}
+    tens = {d: day_tensors(df, d) for d in range(n_days)}
+    print(f"built {n_days} daily snapshots in {time.time() - t0:.0f}s "
+          f"(day {n_days - 1} graph: {snaps[n_days - 1][1].shape[1] // 2} edges)")
 
     preds = pd.DataFrame({"txn_id": df.txn_id})
     table, variants = [], [("GraphSAGE (graph + amount/time)", True), ("GraphSAGE (graph structure only)", False)]
@@ -201,8 +219,8 @@ def main():
     tt = df.loc[it].assign(pred=(pt >= thr).astype(int))
     scen = (tt[tt.is_fraud == 1].groupby("fraud_scenario").pred.agg(["count", "mean"]).round(3)
             .rename(columns={"count": "n_test_frauds", "mean": "recall"}).reset_index())
-    preds.to_csv("data/processed/gnn_preds.csv", index=False)
-    torch.save({"state": model.state_dict(), "threshold": thr}, "ml/models/graphsage.pt")
+    preds.to_csv(path("data", "gnn_preds"), index=False)
+    torch.save({"state": model.state_dict(), "threshold": thr}, f"{path('out', 'models')}/graphsage.pt")
     rep = f"""# GraphSAGE results (time-based split, same as the XGBoost baselines)
 
 Snapshot protocol: a transaction on day d sees only edges from days < d. No labels in the graph.
@@ -214,7 +232,7 @@ Mean ± std over {len(seeds)} seeds. Threshold from validation. Primary metric: 
 ## Recall by fraud scenario (GraphSAGE with edge attributes, seed {seeds[0]}, test set)
 {md(scen.to_dict('records'))}
 """
-    open("docs/results_gnn.md", "w", encoding="utf-8").write(rep)
+    open(f"{path('out', 'docs')}/results_gnn.md", "w", encoding="utf-8").write(rep)
     print(rep)
     print(f"total time {time.time() - t0:.0f}s")
 

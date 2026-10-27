@@ -5,13 +5,19 @@ For every transaction at time t, features use ONLY transactions with
 timestamp < t (strictly earlier). The row's own edge and label are never used.
 
 Usage:  python ml/graph/graph_features.py
-Reads   data/raw/upi_v2.csv  ->  writes data/processed/graph_features.csv
+Reads   data.raw  ->  writes data.graph_features   (paths from config.yaml)
 """
+import os
+import sys
 from collections import defaultdict, deque
+
 import pandas as pd
 
-IN_PATH = "data/raw/upi_v2.csv"
-OUT_PATH = "data/processed/graph_features.csv"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import path  # noqa: E402
+
+IN_PATH = path("data", "raw")
+OUT_PATH = path("data", "graph_features")
 
 
 def prune(dq, now, seconds, tuples=False):
@@ -22,6 +28,10 @@ def prune(dq, now, seconds, tuples=False):
 
 def build_features(df):
     df = df.sort_values("timestamp").reset_index(drop=True)
+    # v3 data knows each sender's own VPA (user_vpa), so money that a payee account sends ON
+    # (mule forwarding) is visible. v2 has no such column and gets exactly the old 8 features.
+    track_out = "user_vpa" in df.columns
+    acct_out = defaultdict(deque)          # account VPA -> timestamps of its debits in last 24h
 
     vpa_payers = defaultdict(set)          # VPA -> users who paid it before
     vpa_recent = defaultdict(deque)        # VPA -> (timestamp, user) in last 24h
@@ -50,7 +60,7 @@ def build_features(df):
             f_new = f_first_time_vpa = 0
         prune(user_recent[u], t, 600)
 
-        out.append(dict(
+        row = dict(
             txn_id=r.txn_id,
             g_vpa_distinct_payers_total=f_indeg,
             g_vpa_distinct_payers_24h=f_payers24,
@@ -60,7 +70,12 @@ def build_features(df):
             g_user_is_new_vpa=f_new,
             g_user_txn_count_10min=len(user_recent[u]),
             g_user_history_len=user_count[u],
-        ))
+        )
+        if track_out:
+            if has_vpa:
+                prune(acct_out[v], t, 86400)
+            row["g_vpa_out_txn_24h"] = len(acct_out[v]) if has_vpa else 0
+        out.append(row)
 
         # ---- update state AFTER reading it ----
         if has_vpa:
@@ -70,6 +85,8 @@ def build_features(df):
         dev_users[d].add(u)
         user_recent[u].append(t)
         user_count[u] += 1
+        if track_out and r.txn_type == "debit":
+            acct_out[r.user_vpa].append(t)
     return pd.DataFrame(out)
 
 

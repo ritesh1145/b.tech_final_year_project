@@ -8,6 +8,7 @@ scikit-learn
 xgboost
 shap
 joblib
+pyyaml       # reads config.yaml
 pymongo
 mongomock   # in-memory fallback when MongoDB is not running
 # optional - only for GraphSAGE edge importance (the app works without them):
