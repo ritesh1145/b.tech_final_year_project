@@ -1,0 +1,51 @@
+id,style,sms_text,amount,vpa,txn_type,link_or_phone,urgent
+G01,bank,"INR 1,250.00 debited from A/c XX1234 on 12-Oct-26 to VPA rahul.k@okaxis. UPI Ref 628412345678. Not you? Call 18002586161 -Axis Bank",1250,rahul.k@okaxis,debit,0,0
+G02,bank,"Rs 500.00 credited to your A/c XX9876 by VPA priya.s@ybl on 03-10-26. UPI Ref 712398712398 -SBI",500,priya.s@ybl,credit,0,0
+G03,wallet,"₹2,000 sent to amit.p@paytm from your Paytm wallet. Order ID 9876501234",2000,amit.p@paytm,debit,0,0
+G04,bank,"Dear Customer, Rs.1,00,000.00 has been debited from account **4321 to VPA landlord.rent@okicici on 01-10-26. -ICICI Bank",100000,landlord.rent@okicici,debit,0,0
+G05,app,"You've received ₹350 from 9876543210@ybl. UPI Ref: 427812345678",350,9876543210@ybl,credit,0,0
+G06,bank,"Your a/c XX5566 is debited by 799.00 for UPI txn to netflix@icici. Ref 512345678901",799,netflix@icici,debit,0,0
+G07,bank,"Payment of INR 15,000 to VPA electricity.board@sbi failed. Amount will not be debited.",15000,electricity.board@sbi,unknown,0,0
+G08,scam,"Collect request of Rs.4,999 from cashback.offer@ybl. Approve in your UPI app to receive cashback.",4999,cashback.offer@ybl,request,0,0
+G09,scam,"ALERT: Your SBI YONO account will be blocked today. Update PAN at https://sbi-yono-kyc.in/update",,,alert,1,1
+G10,scam,"Dear user, your electricity connection will be disconnected tonight at 9:30 PM as previous bill was not updated. Contact officer 8822113344",,,alert,1,1
+G11,scam,"Congratulations! You have won Rs 25,00,000 in KBC lottery. To claim, call 7011223344 and pay processing fee to kbc.claim@upi",2500000,kbc.claim@upi,alert,1,0
+G12,bank,"Your OTP for UPI PIN reset is 482913. Do not share it with anyone. -HDFC Bank",,,unknown,0,0
+G13,wallet,"Rs.250 credited to your wallet as cashback for txn 778812. -PhonePe",250,,credit,0,0
+G14,scam,"Hi, I sent Rs 5000 to your number by mistake. Please return it to rakesh.mistake@ybl today.",5000,rakesh.mistake@ybl,alert,0,0
+G15,bank,"For queries mail support@axisbank.com. Rs 300.00 debited from A/c XX7788 to shop.kirana@okaxis on 05-10-26",300,shop.kirana@okaxis,debit,0,0
+G16,scam,"Your KYC has expired. Account will be suspended within 24 hours. Update now: bit.ly/kyc-upd8",,,alert,1,1
+G17,scam,"Aapka KYC expire ho gaya hai, account band ho jayega. Turant call karein 9123456780",,,alert,1,1
+G18,bank,"आपके खाते XX4455 से ₹1,500 डेबिट किए गए, VPA medical.store@ybl. UPI Ref 334455667788",1500,medical.store@ybl,debit,0,0
+G19,bank,"Rs 1,999 debited for Amazon Prime auto-pay via UPI mandate. -HDFC",1999,,debit,0,0
+G20,app,"UPI mandate request: netflix@hdfcbank wants to set up auto-pay of Rs.649 monthly. Approve in your app.",649,netflix@hdfcbank,request,0,0
+G21,scam,"Your account will be blocked in 30 minutes. Share the OTP sent to you with our executive at 9988776655",,,alert,1,1
+G22,biller,"Electricity bill of Rs 1,845.00 for consumer no 110022334 is due on 20-10-26. Pay via any UPI app.",1845,,unknown,0,0
+G23,scam,"Refund of Rs.1,240 for your cancelled order is initiated. Enter UPI PIN to receive refund from refunds.amazon@ybl",1240,refunds.amazon@ybl,request,0,0
+G24,bank,"Dear customer, INR 45,000.00 credited to A/c XX3321 by NEFT from ACME PVT LTD. Avl Bal INR 1,02,345.60",45000,,credit,0,0
+G25,bank,"A/c XX8899 debited for Rs 600.00 on 06-10-26; credited to swiggy@icici. Avl Bal Rs 12,210.15. -Kotak",600,swiggy@icici,debit,0,0
+G26,scam,"Your PAN card is not linked. Your bank a/c will be frozen. Click rb.gy/x7k2pq to update immediately",,,alert,1,1
+G27,scam,"Get instant loan of Rs 50,000 at 0% interest. Apply now: http://quickloan-upi.xyz",50000,,alert,1,0
+G28,app,"Rs. 2,500/- paid to dr.mehta.clinic@oksbi via Google Pay. UPI Ref 998877665544",2500,dr.mehta.clinic@oksbi,debit,0,0
+G29,app,"You paid ₹ 89 to MUMBAI METRO (mmrc@icici). Ref 667788990011",89,mmrc@icici,debit,0,0
+G30,bank,"Received INR 1200.50 from neha.g@okhdfcbank on 07-10-26. Ref No 102938475610",1200.5,neha.g@okhdfcbank,credit,0,0
+G31,scam,"IMPORTANT: Your Paytm KYC expires today. Call 8001234567 to avoid wallet suspension.",,,alert,1,1
+G32,scam,"Dear customer, Rs 10 has been debited as verification charge. If not done by you, visit www.hdfc-secure-help.com",10,,debit,1,0
+G33,biller,"Your gas cylinder booking no 4455 is confirmed. Amount Rs 903 to be paid on delivery.",903,,unknown,0,0
+G34,bank,"UPI txn of Rs 7,450 to unknown VPA quick.cash99@axl blocked by bank for your safety. Call 18001035577 if this was you.",7450,quick.cash99@axl,alert,0,0
+G35,bank,"Rs.15,500 debited from A/c XX2201 to VPA 8899001122@paytm. UPI Ref 445566778899",15500,8899001122@paytm,debit,0,0
+G36,scam,"Your SIM will be deactivated within 24 hours due to incomplete e-KYC. Call 7788990011 now.",,,alert,1,1
+G37,merchant,"Thank you for shopping! Rs 1,299 paid at DMart via UPI. Earn reward points on next purchase.",1299,,debit,0,0
+G38,app,"Request money: suresh.b@ybl has requested Rs 2,000 from you. Pay now or decline in BHIM.",2000,suresh.b@ybl,request,0,0
+G39,scam,"Dear SBI user, your YONO points worth Rs 9,870 expire today. Redeem: http://sbi-points-redeem.top",9870,,alert,1,1
+G40,dataset,"Sent Rs.849 from HDFC A/c XX3344 to bookmyshow@hdfcbank. Ref 223344556677.",849,bookmyshow@hdfcbank,debit,0,0
+G41,dataset,"You have paid Rs.1200.00 to ravi_4421@ybl via PhonePe. UPI Ref 778899001122. -SBI",1200,ravi_4421@ybl,debit,0,0
+G42,dataset,"Payment request Rs.12500 from helpdesk.refund@paytm. Approve and enter UPI PIN to receive your refund.",12500,helpdesk.refund@paytm,request,0,0
+G43,dataset,"Dear customer, your KYC has expired. Account will be blocked immediately. Update now: http://kyc-verify-22.xyz/login",,,alert,1,1
+G44,bank,"INR 3,200 debited from your account XX6677 towards UPI-ZOMATO-zomato.upi@icici on 09-10-26",3200,zomato.upi@icici,debit,0,0
+G45,biller,"Your Rs 499 Jio recharge is successful. Validity 28 days.",499,,unknown,0,0
+G46,bank,"Rs500 credited to A/c XX1100 from father.sharma@oksbi. -BOB",500,father.sharma@oksbi,credit,0,0
+G47,scam,"Customer care: call +91 98100 22334 for help with your failed UPI transaction of Rs 2,300",2300,,alert,1,0
+G48,bank,"Your account XX5544 has been credited with INR 25,000.00 by IMPS. Ref 334411229988. -PNB",25000,,credit,0,0
+G49,scam,"Win iPhone 16! Pay Rs 99 registration to luckydraw.win@ybl. Offer ends in 15 mins!!",99,luckydraw.win@ybl,alert,0,1
+G50,bank,"Debit alert: Rs 6,000.00 withdrawn at ATM S1AN0012 on 10-10-26. Avl bal Rs 3,400.00",6000,,debit,0,0
