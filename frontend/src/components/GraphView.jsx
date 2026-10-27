@@ -1,6 +1,7 @@
 // Dependency-free SVG view of the graph around one transaction.
 // Red edge = pushed the GraphSAGE score UP, green = pulled it DOWN (thickness = size), grey = no importance computed.
-const COLOR = { user: "#5dade2", vpa: "#e74c3c", device: "#58d68d" };
+// Red node = a payee that users reported or confirmed as fraud (node.suspicious, from /api/graph/{vpa}).
+const COLOR = { user: "#5dade2", vpa: "#f0a030", device: "#58d68d", suspicious: "#d63a2f" };
 
 function layout(g) {
   const cur = g.edges.find((e) => e.label === "this payment");
@@ -24,7 +25,8 @@ function layout(g) {
 export default function GraphView({ graph }) {
   if (!graph || !graph.edges?.length) return null;
   const pos = layout(graph);
-  const type = Object.fromEntries(graph.nodes.map((n) => [n.id, n.type]));
+  const type = Object.fromEntries(graph.nodes.map((n) => [n.id, n.suspicious ? "suspicious" : n.type]));
+  const anySuspicious = graph.nodes.some((n) => n.suspicious);
   const maxImp = Math.max(...graph.edges.map((e) => Math.abs(e.importance || 0)), 0.001);
   const short = (s) => (s.length > 16 ? s.slice(0, 15) + "…" : s);
 
@@ -53,7 +55,8 @@ export default function GraphView({ graph }) {
         })}
         {Object.entries(pos).map(([id, [x, y]]) => (
           <g key={id}>
-            <circle cx={x} cy={y} r={16} fill={COLOR[type[id]] || "#ccc"} stroke="#fff" strokeWidth="2" />
+            <circle cx={x} cy={y} r={16} fill={COLOR[type[id]] || "#ccc"}
+                    stroke={type[id] === "suspicious" ? "#8e1b14" : "#fff"} strokeWidth={type[id] === "suspicious" ? 4 : 2} />
             <text x={x} y={y + 30} fontSize="10.5" textAnchor="middle" fill="currentColor">{short(id)}</text>
           </g>
         ))}
@@ -61,6 +64,7 @@ export default function GraphView({ graph }) {
       <p className="small muted">
         <span className="dot" style={{ background: COLOR.user }} /> user &nbsp;
         <span className="dot" style={{ background: COLOR.vpa }} /> payee &nbsp;
+        {anySuspicious && <><span className="dot" style={{ background: COLOR.suspicious }} /> reported / confirmed-fraud payee &nbsp;</>}
         <span className="dot" style={{ background: COLOR.device }} /> device &nbsp;|&nbsp; solid = this transaction,
         dashed = earlier activity.
         {graph.importance_available

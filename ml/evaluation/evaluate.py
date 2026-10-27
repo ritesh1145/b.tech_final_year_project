@@ -223,8 +223,9 @@ if len(fails):
                        "mule accounts ordinary personal names, then re-run all experiments. All other single rules "
                        f"stay below 0.5 (best {t_rules[t_rules.F1 < 0.5].F1.max():.3f}).")
 else:
+    model_f1 = [float(v.split()[0]) for v in t_split[t_split.Split.str.startswith("time")].F1]
     rules_verdict = (f"Passes: every single rule stays below F1 0.5 (best {t_rules.F1.max():.3f}), well below the "
-                     "models (0.85-0.96), so no one shortcut solves the task.")
+                     f"models ({min(model_f1):.2f}-{max(model_f1):.2f}), so no one shortcut solves the task.")
 
 
 def pr_mean(feat, split):

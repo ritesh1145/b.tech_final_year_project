@@ -1,5 +1,6 @@
 fastapi
 uvicorn
+websockets   # needed by uvicorn for /ws/alerts (live alerts page)
 pydantic
 numpy
 pandas

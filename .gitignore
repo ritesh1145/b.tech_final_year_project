@@ -7,4 +7,6 @@ node_modules/
 .DS_Store
 venv311/
 venv312/
-venv312/
+
+# local editor and tool settings
+.claude/

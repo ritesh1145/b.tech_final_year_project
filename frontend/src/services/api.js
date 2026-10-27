@@ -29,8 +29,26 @@ export async function analyzeSms(smsText) {
 
 export const analyzeTxn = (txnId) => get(`/api/analyze-txn/${txnId}`);
 export const getSamples = () => get("/api/samples");
-export const getHistory = () => get("/api/history?limit=10");
+// filters: {limit, level ("Medium" or "Medium,High"), category, date_from, date_to, mode, unlabelled}
+export const getHistory = (filters = { limit: 10 }) => {
+  const q = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => { if (v !== "" && v != null && v !== false) q.set(k, v); });
+  return get(`/api/history?${q}`);
+};
+export const getHistoryItem = (predId) => get(`/api/history/${encodeURIComponent(predId)}`);
 export const sendFeedback = (predId, label, trueCategory) =>
   send("POST", "/api/feedback", { pred_id: predId, label, true_category: trueCategory || null });
 export const reportVpa = (vpa, reason) => send("POST", "/api/report-vpa", { vpa, reason });
 export const recordAction = (predId, action) => send("PATCH", `/api/predictions/${predId}/action`, { action });
+
+// ---------------- dashboard (Phase 7.1) ----------------
+export const ALERTS_WS_URL = BASE.replace(/^http/, "ws") + "/ws/alerts";
+export const labelCase = (predId, label, trueCategory) =>
+  send("POST", "/api/feedback", { pred_id: predId, label, true_category: trueCategory || null,
+                                   source: "analyst", confidence: "confirmed" });
+// Resolves to null when the payee is not in the transaction data.
+export const getGraph = (vpa) => get(`/api/graph/${encodeURIComponent(vpa)}?optional=true`);
+export const getEntityRisk = (vpa) => get(`/api/entity/${encodeURIComponent(vpa)}/risk`);
+export const getTrends = (days = 30) => get(`/api/trends?days=${days}`);
+export const getModels = () => get("/api/models");
+export const getHealth = () => get("/api/health");

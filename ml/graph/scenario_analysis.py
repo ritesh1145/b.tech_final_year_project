@@ -49,4 +49,4 @@ for ax, f in zip(axes, key):
 plt.suptitle("Mean graph feature value per scenario (red = fraud, blue = legit)")
 plt.tight_layout()
 plt.savefig(f"{path('out', 'images')}/scenario_features.png", dpi=150)
-print("\nSaved {path('out', 'docs')}/scenario_feature_analysis.md and docs/images/scenario_features.png")
+print(f"\nSaved {path('out', 'docs')}/scenario_feature_analysis.md and {path('out', 'images')}/scenario_features.png")
