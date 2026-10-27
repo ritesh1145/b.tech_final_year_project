@@ -7,3 +7,7 @@ shap
 imbalanced-learn
 matplotlib
 jupyter
+pyyaml          # config.yaml
+torch           # GraphSAGE (ml/graph/train_graphsage.py, edge_importance.py, live_score.py)
+torch_geometric
+redis           # embedding cache (ml/graph/embedding_cache.py)

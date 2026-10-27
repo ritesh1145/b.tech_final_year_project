@@ -5,7 +5,8 @@ train_categorizer.py - trains the fraud-type classifiers and runs Experiment I
 Two classifiers, matching the two API modes:
   cat_text.joblib - the 10 text features of xgb_text.joblib (pasted SMS)
   cat_full.joblib - the 36 A+B+C features of xgb_abc.joblib (replayed transaction)
-Trained on FRAUD rows only, label = fraud_type (taxonomy.py), same time split as the risk models.
+Trained on FRAUD rows only, label = fraud_type (the v3 column, or taxonomy.py for v2), same time split
+as the risk models (train + validation days -> test days).
 
 Run from the repo root:  python ml/categorize/train_categorizer.py
 """
@@ -20,21 +21,28 @@ from sklearn.metrics import confusion_matrix, f1_score
 from xgboost import XGBClassifier
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import path, split_masks, split_ranges  # noqa: E402
 from categorizer import categorize  # noqa: E402
 from rules import apply_rules  # noqa: E402
 from taxonomy import NAMES, fraud_type  # noqa: E402
 
-raw = pd.read_csv("data/raw/upi_v2.csv")
-feat = pd.read_csv("data/processed/features.csv", parse_dates=["timestamp"])
-df = feat.merge(raw[["txn_id", "sms_text", "sender_header", "contains_url_or_phone"]], on="txn_id")
-df["fraud_type"] = [fraud_type(s, t) for s, t in zip(df.fraud_scenario, df.sms_text)]
-day = (df.timestamp - df.timestamp.min()).dt.days
-fr = df[df.is_fraud == 1]
-tr, te = fr[day[fr.index] < 75], fr[day[fr.index] >= 75]      # train + validation days | test days
+MODELS, DOCS = path("out", "models"), path("out", "docs")
+raw = pd.read_csv(path("data", "raw"))
+feat = pd.read_csv(path("data", "features"), parse_dates=["timestamp"])
+HAS_TYPE = "fraud_type" in raw                                 # v3 stores the true type per row
+df = feat.merge(raw[["txn_id", "sms_text", "sender_header", "contains_url_or_phone"]
+                    + (["fraud_type"] if HAS_TYPE else [])], on="txn_id")
+if not HAS_TYPE:
+    df["fraud_type"] = [fraud_type(s, t) for s, t in zip(df.fraud_scenario, df.sms_text)]
+_, _, TE = split_masks(df.timestamp)
+D_TR, D_VA, D_TE = split_ranges(df.timestamp)
+fr = df[(df.is_fraud == 1) & (df.fraud_type != "none")]        # v3: label-noise rows have no type
+tr, te = fr[~TE[fr.index]], fr[TE[fr.index]]                   # train + validation days | test days
 CLASSES = sorted(fr.fraud_type.unique())
 enc = {c: i for i, c in enumerate(CLASSES)}
 
-risk = {"text": joblib.load("ml/models/xgb_text.joblib"), "full": joblib.load("ml/models/xgb_abc.joblib")}
+risk = {"text": joblib.load(f"{MODELS}/xgb_text.joblib"), "full": joblib.load(f"{MODELS}/xgb_abc.joblib")}
 
 
 def md(t):
@@ -49,7 +57,7 @@ for mode in ["text", "full"]:
                         colsample_bytree=0.8, objective="multi:softprob", random_state=42, n_jobs=-1)
     w = tr.fraud_type.map(len(tr) / (len(CLASSES) * tr.fraud_type.value_counts()))   # balance classes
     clf.fit(tr[feats], tr.fraud_type.map(enc), sample_weight=w)
-    joblib.dump({"model": clf, "features": feats, "classes": CLASSES}, f"ml/models/cat_{mode}.joblib")
+    joblib.dump({"model": clf, "features": feats, "classes": CLASSES}, f"{MODELS}/cat_{mode}.joblib")
 
     P = clf.predict_proba(te[feats])
     sv = shap.TreeExplainer(risk[mode]["model"]).shap_values(te[feats])
@@ -81,14 +89,18 @@ for mode in ["text", "full"]:
     per = pd.DataFrame({"fraud_type": CLASSES, "name": [NAMES[c] for c in CLASSES],
                         "n_test": [int((y == c).sum()) for c in CLASSES],
                         "F1_combined": f1_score(y, combined, labels=CLASSES, average=None, zero_division=0).round(3)})
-    label = "Text-only (pasted SMS, 10 features)" if mode == "text" else "Full context (A+B+C, 36 features)"
+    label = (f"Text-only (pasted SMS, {len(feats)} features)" if mode == "text"
+             else f"Full context (A+B+C, {len(feats)} features)")
     sections.append(f"## {label}\n{md(t)}\n\nPer type:\n{md(per)}\n\nConfusion matrix (combined):\n{md(cm)}\n")
     print(label); print(t.to_string(index=False)); print()
 
+LABEL_SOURCE = ("Labels are the generator's `fraud_type` column (dataset v3, C1-C9); label-noise rows "
+                "(is_fraud flipped, fraud_type none) are left out." if HAS_TYPE else
+                "Labels come from `ml/categorize/taxonomy.py` (our 6 scenarios mapped to C-types).")
 rep = f"""# Experiment I - can the system name the fraud type?
 
-Test set: {len(te)} fraud rows from days 75-89 (classifiers trained on fraud rows from days 0-74).
-Labels come from `ml/categorize/taxonomy.py` (our 6 scenarios mapped to C-types).
+Test set: {len(te)} fraud rows from days {D_TE} (classifiers trained on fraud rows from days 0-{int(D_VA.split("-")[1])}).
+{LABEL_SOURCE}
 Rules only: a row where no rule fires counts as wrong. Combined: rules win, then the classifier
 if its top probability >= 0.5, otherwise the SHAP fallback (graph -> C8, amount -> C9).
 
@@ -96,5 +108,5 @@ Caveat: C1 is defined by collect-request wording, which is also the C1 rule, so 
 precise by construction. Real data would need human-labelled categories.
 
 {chr(10).join(sections)}"""
-open("docs/results_categorizer.md", "w", encoding="utf-8").write(rep)
-print("saved ml/models/cat_text.joblib, ml/models/cat_full.joblib, docs/results_categorizer.md")
+open(f"{DOCS}/results_categorizer.md", "w", encoding="utf-8").write(rep)
+print(f"saved {MODELS}/cat_text.joblib, {MODELS}/cat_full.joblib, {DOCS}/results_categorizer.md")
