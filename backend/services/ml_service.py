@@ -47,6 +47,12 @@ LABELS = {
 }
 
 
+def as_array(X: pd.DataFrame) -> np.ndarray:
+    """Model input as float32 (XGBoost uses float32 inside, so scores are unchanged). A 1-row DataFrame
+    costs ~10 ms of pandas overhead per call in predict_proba / TreeExplainer; the array costs ~1 ms."""
+    return X.to_numpy(dtype=np.float32)
+
+
 def band(p: float, thr: float) -> str:
     low = min(0.2, thr / 2)
     return "High" if p >= thr else "Medium" if p >= low else "Low"
@@ -59,6 +65,8 @@ class MLService:
         try:
             self.text = joblib.load(MODELS / "xgb_text.joblib")
             self.full = joblib.load(MODELS / "xgb_abc.joblib")
+            for b in (self.text, self.full):         # one row per request: threads only add overhead (results_latency.md)
+                b["model"].set_params(n_jobs=1)
             self.explainers = {k: self._explainer(b["model"]) for k, b in (("text", self.text), ("full", self.full))}
             self.feat = pd.read_csv(FEATURES_CSV, parse_dates=["timestamp"]).set_index("txn_id")
             self.raw = pd.read_csv(RAW_CSV, parse_dates=["timestamp"]).set_index("txn_id")
@@ -79,7 +87,7 @@ class MLService:
         ex, model = self.explainers[key], (self.text if key == "text" else self.full)["model"]
         if ex is not None:
             try:
-                v = ex.shap_values(X)
+                v = ex.shap_values(as_array(X))
                 v = v[1] if isinstance(v, list) else v
                 base = ex.expected_value
                 base = float(np.ravel(base)[-1])
@@ -91,7 +99,7 @@ class MLService:
 
     def _explain(self, key: str, X: pd.DataFrame, top: int = 6):
         bundle = self.text if key == "text" else self.full
-        p = float(bundle["model"].predict_proba(X)[0, 1])
+        p = float(bundle["model"].predict_proba(as_array(X))[0, 1])
         sv, base = self._shap(key, X)
         idx = np.argsort(-np.abs(sv))[:top]
         factors: List[Factor] = []

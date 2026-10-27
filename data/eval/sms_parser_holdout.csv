@@ -1,0 +1,31 @@
+id,style,sms_text,amount,vpa,txn_type,link_or_phone,urgent
+H01,bank,"Acct XX2290 debited INR 2,150.00 on 14-Oct-26 to UPI/kavya.r@okhdfcbank. Ref 301928374655. Call 18002091234 if not done by you -HDFC",2150,kavya.r@okhdfcbank,debit,0,0
+H02,bank,"Rs.75.00 debited from a/c XX1188 for UPI txn to irctc@sbi on 15-10-26. Ref 556677889900 -SBI",75,irctc@sbi,debit,0,0
+H03,wallet,"₹1,120 received from sneha.k@ybl in your PhonePe wallet. Ref 884422113355",1120,sneha.k@ybl,credit,0,0
+H04,scam,"Your Aadhaar-linked bank account will be suspended today. Call RBI officer on 9090123456 immediately.",,,alert,1,1
+H05,scam,"Dear customer, your electricity bill payment is pending. Power cut tonight at 10 PM. Call 7890123456 to avoid.",,,alert,1,1
+H06,scam,"You have a pending refund of Rs 3,450 from Income Tax Dept. Accept the collect request from itrefund.gov@ybl to receive.",3450,itrefund.gov@ybl,request,0,0
+H07,bank,"INR 9,999.00 credited to your A/c XX7712 via UPI from arjun.m@okicici. Avl Bal INR 21,400.25",9999,arjun.m@okicici,credit,0,0
+H08,scam,"Congrats! Your number won Rs 10 lakh in the Jio lucky draw. WhatsApp 8123456789 to claim.",1000000,,alert,1,0
+H09,bank,"Rs 2,000.00 withdrawn from ATM using card XX4411 on 16-10-26. Not you? Block card: 18002586161",2000,,debit,0,0
+H10,wallet,"Paid ₹45 to chai.point@paytm. Paytm Wallet balance ₹1,230",45,chai.point@paytm,debit,0,0
+H11,scam,"URGENT: Your UPI ID is under review and will be deactivated in 2 hours. Verify at http://npci-upi-verify.top/id",,,alert,1,1
+H12,bank,"Your UPI payment of Rs 560 to swiggy.food@axisbank failed due to technical error. Money will be refunded in 3 days.",560,swiggy.food@axisbank,unknown,0,0
+H13,biller,"Your Airtel postpaid bill Rs 799 is due on 25-10-26. Pay via Airtel Thanks app.",799,,unknown,0,0
+H14,scam,"Sir I am from Army, want to buy your sofa. Pay Rs 5 to verify, I will send 25,000 back. UPI: army.buyer@ybl",5,army.buyer@ybl,alert,0,0
+H15,bank,"Dear Customer, UPI collect request for Rs 1,999.00 from flipkart.pay@icici has expired.",1999,flipkart.pay@icici,unknown,0,0
+H16,bank,"Rs. 4,25,000.00 debited from A/c XX0099 via IMPS to beneficiary SURESH KUMAR. Ref 778800112233",425000,,debit,0,0
+H17,hinglish,"Aapke account se Rs 1,500 debit hua hai. Agar aapne nahi kiya to turant 9811122233 par call karein.",1500,,debit,1,0
+H18,scam,"Your SBI credit card reward points (7,450) expire tonight. Redeem now: sbi-rewardz.in/claim",,,alert,1,1
+H19,app,"You sent ₹300 to 9988012345@upi via BHIM. UPI Ref 102938102938",300,9988012345@upi,debit,0,0
+H20,app,"Google Pay: ₹1,050 paid to Rajesh Kirana (rajeshkirana@okaxis)",1050,rajeshkirana@okaxis,debit,0,0
+H21,scam,"Electricity Dept: your meter will be disconnected today. Contact 6299001122 for update.",,,alert,1,1
+H22,bank,"A/c XX3030 credited with Rs 12,000.00 on 17-10-26 by UPI from mom.sharma@oksbi. -BOI",12000,mom.sharma@oksbi,credit,0,0
+H23,scam,"Pay Rs 1 to test@paytm to activate your free Netflix for 1 year. Offer valid within 1 hour!",1,test@paytm,alert,0,1
+H24,bank,"Your txn of INR 640.00 at AMAZON via UPI is successful. Ref 445599887766",640,,debit,0,0
+H25,scam,"Your PhonePe account KYC pending. Complete in 24 hrs or account will be blocked: phonepe-kyc.xyz",,,alert,1,1
+H26,bank,"Rs 999 has been debited for your Hotstar subscription via UPI AutoPay. Ref 667700112233",999,,debit,0,0
+H27,scam,"Dear user, Rs 49,999 cashback approved. Approve the request on your UPI app to credit amount. -Team GPay",49999,,request,0,0
+H28,bank,"INR 18,000 sent to VPA tutor.anita@ybl from your ICICI A/c XX4545. Not you? SMS BLOCK 4545 to 9215676766",18000,tutor.anita@ybl,debit,1,0
+H29,scam,"Hello, your son is arrested. Send Rs 50,000 to police.help@ybl urgently to release him.",50000,police.help@ybl,alert,0,1
+H30,bank,"UPI-Mandate: Rs 2,499 will be debited on 01-11-26 for youtube.premium@okaxis. -HDFC",2499,youtube.premium@okaxis,unknown,0,0

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import List, Optional
 
 import joblib
+import numpy as np
 import pandas as pd
 
 from schemas import Factor
@@ -22,6 +23,8 @@ PLAYBOOK = json.loads((ROOT / "backend" / "playbooks" / "playbook_v1.json").read
 MODELS, ERROR = {}, ""
 try:
     MODELS = {m: joblib.load(ROOT / "ml" / "models" / f"cat_{m}.joblib") for m in ("text", "full")}
+    for _b in MODELS.values():                           # one row per request (see ml_service.as_array)
+        _b["model"].set_params(n_jobs=1)
 except Exception as e:                                   # noqa: BLE001 - rules + playbook still work
     ERROR = f"{type(e).__name__}: {e}"
 
@@ -58,7 +61,7 @@ def classify(mode: str, X: pd.DataFrame, text: str, contains_url_or_phone: int, 
     proba = None
     if mode in MODELS:
         b = MODELS[mode]
-        proba = dict(zip(b["classes"], b["model"].predict_proba(X[b["features"]])[0].tolist()))
+        proba = dict(zip(b["classes"], b["model"].predict_proba(X[b["features"]].to_numpy(dtype=np.float32))[0].tolist()))
     recent = float(X["g_user_txn_count_10min"].iloc[0]) if "g_user_txn_count_10min" in X else None
     cat = categorize(text, contains_url_or_phone, sender_header, recent, proba,
                      [(f.feature, f.impact) for f in factors])

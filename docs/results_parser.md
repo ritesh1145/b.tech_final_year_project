@@ -1,0 +1,133 @@
+# SMS parser accuracy and train/serve parity
+
+Script: `ml/evaluation/parser_eval.py`. Parser: `backend/services/sms_parser.py` (regex).
+
+## 1. Hand-checked SMS, parser v1 (before) vs v2 (now)
+Two hand-labelled sets in formats the generator does not produce (other banks' wording, wallets, billers,
+mandates, Hindi / Hinglish, scams), labelled with the rules at the top of the script:
+
+- **Tuning set** (`data/eval/sms_parser_gold.csv`, 50 SMS): written first; the v1 errors on it were used to
+  write the v2 fixes, so its v2 score is optimistic.
+- **Holdout set** (`data/eval/sms_parser_holdout.csv`, 30 SMS): written after the fixes and not used to change
+  the parser. Its author knew the v2 rules, so it is not fully blind; a set written by a teammate would be better.
+
+| metric | tuning v1 | tuning v2 | holdout v1 | holdout v2 |
+|---|---|---|---|---|
+| amount | 0.98 | 1.00 | 0.97 | 0.97 |
+| vpa | 0.96 | 1.00 | 1.00 | 1.00 |
+| txn_type | 0.74 | 0.96 | 0.60 | 0.73 |
+| link_or_phone | 0.90 | 1.00 | 0.93 | 0.97 |
+| urgent | 0.88 | 1.00 | 0.80 | 0.80 |
+| all five fields | 0.58 | 0.96 | 0.53 | 0.60 |
+| link/phone precision | 0.80 | 1.00 | 0.89 | 1.00 |
+| link/phone recall | 0.86 | 1.00 | 0.89 | 0.89 |
+| urgent precision | 1.00 | 1.00 | 0.75 | 0.67 |
+| urgent recall | 0.45 | 1.00 | 0.38 | 0.50 |
+
+Holdout v2 by style:
+
+| style | n | all fields correct (v2) |
+|---|---|---|
+| app | 2 | 1.00 |
+| bank | 12 | 0.75 |
+| biller | 1 | 0.00 |
+| hinglish | 1 | 0.00 |
+| scam | 12 | 0.42 |
+| wallet | 2 | 1.00 |
+
+Remaining v2 errors on the holdout set:
+
+| id | field | expected | parsed | sms |
+|---|---|---|---|---|
+| H05 | txn_type | alert | unknown | Dear customer, your electricity bill payment is pending. Power cut ton |
+| H05 | urgent | 1 | 0 (score 1) | Dear customer, your electricity bill payment is pending. Power cut ton |
+| H08 | amount | 1000000.0 | 10.0 | Congrats! Your number won Rs 10 lakh in the Jio lucky draw. WhatsApp 8 |
+| H13 | txn_type | unknown | debit | Your Airtel postpaid bill Rs 799 is due on 25-10-26. Pay via Airtel Th |
+| H15 | txn_type | unknown | request | Dear Customer, UPI collect request for Rs 1,999.00 from flipkart.pay@i |
+| H15 | urgent | 0 | 1 (score 4) | Dear Customer, UPI collect request for Rs 1,999.00 from flipkart.pay@i |
+| H17 | txn_type | debit | unknown | Aapke account se Rs 1,500 debit hua hai. Agar aapne nahi kiya to turan |
+| H17 | urgent | 0 | 1 (score 3) | Aapke account se Rs 1,500 debit hua hai. Agar aapne nahi kiya to turan |
+| H18 | link_or_phone | 1 | 0 | Your SBI credit card reward points (7,450) expire tonight. Redeem now: |
+| H18 | urgent | 1 | 0 (score 1) | Your SBI credit card reward points (7,450) expire tonight. Redeem now: |
+| H21 | urgent | 1 | 0 (score 1) | Electricity Dept: your meter will be disconnected today. Contact 62990 |
+| H23 | txn_type | alert | unknown | Pay Rs 1 to test@paytm to activate your free Netflix for 1 year. Offer |
+| H24 | txn_type | debit | unknown | Your txn of INR 640.00 at AMAZON via UPI is successful. Ref 4455998877 |
+| H25 | urgent | 1 | 0 (score 1) | Your PhonePe account KYC pending. Complete in 24 hrs or account will b |
+| H29 | txn_type | alert | unknown | Hello, your son is arrested. Send Rs 50,000 to police.help@ybl urgentl |
+| H30 | txn_type | unknown | request | UPI-Mandate: Rs 2,499 will be debited on 01-11-26 for youtube.premium@ |
+
+v1 errors on the tuning set (what the fixes were written from):
+
+| id | field | expected | parsed | sms |
+|---|---|---|---|---|
+| G03 | link_or_phone | 0 | 1 | ₹2,000 sent to amit.p@paytm from your Paytm wallet. Order ID 987650123 |
+| G05 | link_or_phone | 0 | 1 | You've received ₹350 from 9876543210@ybl. UPI Ref: 427812345678 |
+| G06 | amount | 799.0 | none | Your a/c XX5566 is debited by 799.00 for UPI txn to netflix@icici. Ref |
+| G07 | txn_type | unknown | debit | Payment of INR 15,000 to VPA electricity.board@sbi failed. Amount will |
+| G09 | urgent | 1 | 0 (score 1) | ALERT: Your SBI YONO account will be blocked today. Update PAN at http |
+| G10 | txn_type | alert | unknown | Dear user, your electricity connection will be disconnected tonight at |
+| G11 | txn_type | alert | unknown | Congratulations! You have won Rs 25,00,000 in KBC lottery. To claim, c |
+| G14 | txn_type | alert | debit | Hi, I sent Rs 5000 to your number by mistake. Please return it to rake |
+| G15 | vpa | shop.kirana@okaxis | support@axisbank | For queries mail support@axisbank.com. Rs 300.00 debited from A/c XX77 |
+| G17 | urgent | 1 | 0 (score 1) | Aapka KYC expire ho gaya hai, account band ho jayega. Turant call kare |
+| G18 | txn_type | debit | unknown | आपके खाते XX4455 से ₹1,500 डेबिट किए गए, VPA medical.store@ybl. UPI Re |
+| G21 | txn_type | alert | debit | Your account will be blocked in 30 minutes. Share the OTP sent to you  |
+| G21 | urgent | 1 | 0 (score 1) | Your account will be blocked in 30 minutes. Share the OTP sent to you  |
+| G26 | txn_type | alert | unknown | Your PAN card is not linked. Your bank a/c will be frozen. Click rb.gy |
+| G26 | link_or_phone | 1 | 0 | Your PAN card is not linked. Your bank a/c will be frozen. Click rb.gy |
+| G26 | urgent | 1 | 0 (score 1) | Your PAN card is not linked. Your bank a/c will be frozen. Click rb.gy |
+| G27 | txn_type | alert | unknown | Get instant loan of Rs 50,000 at 0% interest. Apply now: http://quickl |
+| G33 | txn_type | unknown | debit | Your gas cylinder booking no 4455 is confirmed. Amount Rs 903 to be pa |
+| G35 | link_or_phone | 0 | 1 | Rs.15,500 debited from A/c XX2201 to VPA 8899001122@paytm. UPI Ref 445 |
+| G39 | txn_type | alert | unknown | Dear SBI user, your YONO points worth Rs 9,870 expire today. Redeem: h |
+| G39 | urgent | 1 | 0 (score 1) | Dear SBI user, your YONO points worth Rs 9,870 expire today. Redeem: h |
+| G44 | vpa | zomato.upi@icici | upi-zomato-zomato.upi@icici | INR 3,200 debited from your account XX6677 towards UPI-ZOMATO-zomato.u |
+| G47 | txn_type | alert | unknown | Customer care: call +91 98100 22334 for help with your failed UPI tran |
+| G47 | link_or_phone | 1 | 0 | Customer care: call +91 98100 22334 for help with your failed UPI tran |
+| G49 | txn_type | alert | unknown | Win iPhone 16! Pay Rs 99 registration to luckydraw.win@ybl. Offer ends |
+| G49 | urgent | 1 | 0 (score 1) | Win iPhone 16! Pay Rs 99 registration to luckydraw.win@ybl. Offer ends |
+| G50 | txn_type | debit | unknown | Debit alert: Rs 6,000.00 withdrawn at ATM S1AN0012 on 10-10-26. Avl ba |
+
+## 2. Agreement with the generator on all 15,000 dataset SMS
+| check | rows | agreement |
+|---|---|---|
+| amount within Rs 1 (rows with amount > 0) | 14783 | 1.000 |
+| no amount found (rows with amount = 0) | 217 | 1.000 |
+| payee UPI id exact (rows whose SMS shows it) | 14424 | 1.000 |
+| contains_url_or_phone | 15000 | 1.000 |
+| urgency_score (1-5) exact | 15000 | 1.000 |
+
+v1 and v2 give identical amount, UPI id, link/phone and urgency (the fields the text model uses) on
+**1.0000** of the dataset SMS, so the fixes do not change what the models were trained on. All five
+fields are identical on 0.9976; the only changes are `txn_type`
+(Phishing: unknown -> alert (36)).
+
+359 rows have a payee in the data that does **not** appear in the SMS text
+(Legit Bill Reminder: 359).
+
+## 3. Train/serve parity of the text model's 10 features
+Live = what `/api/analyze-sms` builds from the parsed SMS. Trained-on = `features.csv`, built from the
+generator's columns. Same 15,000 SMS.
+
+| feature | rows that differ | match |
+|---|---|---|
+| a_amount | 0 | 1.000 |
+| a_log_amount | 33 | 0.998 |
+| a_sms_len | 0 | 1.000 |
+| a_contains_url_or_phone | 0 | 1.000 |
+| a_urgency | 0 | 1.000 |
+| a_has_pin_word | 0 | 1.000 |
+| a_has_request_word | 0 | 1.000 |
+| a_has_refund_word | 0 | 1.000 |
+| a_vpa_missing | 359 | 0.976 |
+| a_vpa_scam_word | 0 | 1.000 |
+
+Text-model score: mean |difference| 0.0001, max 0.306.
+Risk band changes on **2 of 15,000 SMS (0.01%)**.
+Test-period PR-AUC of the text model: 0.914 on trained-on features, 0.914 on live parser features.
+
+| trained-on band | High | Low | Medium |
+|---|---|---|---|
+| High | 1318 | 0 | 0 |
+| Low | 0 | 12031 | 0 |
+| Medium | 0 | 2 | 1649 |
