@@ -11,6 +11,8 @@ joblib
 pyyaml       # reads config.yaml
 pymongo
 mongomock   # in-memory fallback when MongoDB is not running
+redis       # live feature store (services/features.py)
+fakeredis   # in-memory fallback when Redis is not running
 # optional - only for GraphSAGE edge importance (the app works without them):
 # torch
 # torch_geometric
