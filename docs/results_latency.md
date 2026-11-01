@@ -2,6 +2,12 @@
 
 Script: `ml/evaluation/latency_test.py`. Target from the guide: **p95 < 200 ms** per check.
 
+> **Measured on 27 Oct 2026, before two later changes; a re-run is pending.**
+> (1) Graph evidence is now indexed (Pareekshit, 27 Oct): the graph stage below (~15 ms) is now ~0.5-1 ms,
+> see `docs/results_graph_speed.md`. With torch installed, edge importance adds ~37 ms mean / ~79 ms p95.
+> (2) `POST /api/precheck` was added (Ritesh, 1 Nov): server p95 7-12 ms, see `docs/results_precheck_check.md`.
+> It is not part of this load test yet.
+
 Machine: Intel64 Family 6 Model 140 Stepping 1, GenuineIntel, 4 logical CPUs, Windows 11,
 Python 3.12.10, xgboost 3.4.1, shap 0.52.0.
 Storage: memory (data is lost on restart) (MongoDB was not available on this machine; a real MongoDB adds a network
