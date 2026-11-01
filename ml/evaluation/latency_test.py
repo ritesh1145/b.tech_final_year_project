@@ -118,7 +118,7 @@ def stage_breakdown(n=300):
     note = (f"Sum of the stages per request - text-only: mean {np.mean(tot['text_only']):.1f} ms, "
             f"p95 {pct(tot['text_only'], 95):.1f} ms; full-context: mean {np.mean(tot['full_context']):.1f} ms, "
             f"p95 {pct(tot['full_context'], 95):.1f} ms.")
-    return df, note, graph_service.HAS_IMPORTANCE, storage.info()
+    return df, note, graph_service.HAS_IMPORTANCE, graph_service.IMPORTANCE_ERROR, storage.info()
 
 
 # ---------------- 2. load test ----------------
@@ -269,7 +269,7 @@ def load_tests():
 
 
 if __name__ == "__main__":
-    stages, note, has_imp, store = stage_breakdown()
+    stages, note, has_imp, imp_err, store = stage_breakdown()
     print(md(stages), "\n", note, flush=True)
     lt, ol = load_tests()
     import shap, xgboost  # noqa: E401
@@ -280,7 +280,7 @@ Script: `ml/evaluation/latency_test.py`{" (--quick)" if QUICK else ""}. Target f
 Machine: {platform.processor() or platform.machine()}, {os.cpu_count()} logical CPUs, {platform.system()} {platform.release()},
 Python {platform.python_version()}, xgboost {xgboost.__version__}, shap {shap.__version__}.
 Storage: {store.get("backend", store)} (MongoDB was not available on this machine; a real MongoDB adds a network
-round trip per write). GraphSAGE edge importance in graph evidence: {"on" if has_imp else "off (torch not installed)"}.
+round trip per write). GraphSAGE edge importance in graph evidence: {"on" if has_imp else f"off ({imp_err})"}.
 
 ## 1. Where the time goes (one request at a time, 300 requests per mode)
 {md(stages)}
