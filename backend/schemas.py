@@ -1,12 +1,28 @@
 """Request/response shapes. These are the CONTRACT between backend, ML and frontend."""
+from datetime import datetime
 from typing import List, Literal, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SMSRequest(BaseModel):
     sms_text: str
     sender_header: Optional[str] = None   # e.g. "AD-HDFCBK" (optional)
     user_id: Optional[str] = None         # who is checking (hashed before storage); optional
+
+
+class PrecheckIn(BaseModel):
+    """A payment the user is about to approve (QR code, payment link, collect request or typed)."""
+    user_id: str                          # the payer (hashed before storage and before it becomes a Redis key)
+    payee_vpa: str                        # UPI id being paid, e.g. "rohit_6433@oksbi"
+    payee_name: Optional[str] = None      # name shown by the QR / link, if any
+    amount: float = Field(gt=0)
+    channel: Literal["qr", "link", "collect", "manual"] = "manual"
+    app: Optional[str] = None             # UPI app: GPay, PhonePe, Paytm, BHIM, AmazonPay, Cred
+    device_id: Optional[str] = None       # the phone; used for "accounts seen on this device"
+    user_vpa: Optional[str] = None        # the payer's own UPI id (v3 data: lets payees' forwarding be tracked)
+    text: Optional[str] = None            # message the user saw with it (collect-request note, link text)
+    timestamp: Optional[datetime] = None  # default now; set it to replay a past payment (demo / tests)
+    record: bool = True                   # add this attempt to the live history (False = score only)
 
 
 class ParsedSMS(BaseModel):

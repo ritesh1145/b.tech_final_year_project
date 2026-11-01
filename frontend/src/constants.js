@@ -18,7 +18,7 @@ export const CATEGORY_COLORS = {
   C1: "#2a78d6", C2: "#eb6834", C3: "#1baf7a", C4: "#eda100", C5: "#e87ba4",
   C6: "#008300", C7: "#6250d6", C8: "#e34948", C9: "#5b6470",
 };
-export const MODES = { text_only: "Text only", full_context: "Full context" };
+export const MODES = { text_only: "Text only", full_context: "Full context", precheck: "Precheck" };
 
 // The backend stores naive UTC; add "Z" so the browser shows local time.
 export const toDate = (iso) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);

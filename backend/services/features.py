@@ -62,5 +62,37 @@ def load_history(until=None, clear=True) -> int:
     return len(df)
 
 
+STATUS = {"state": "empty", "rows": 0, "seconds": None, "error": None}
+
+
+def ensure_loaded(background: bool = True):
+    """Loads the dataset history once if the store is empty (always with in-memory Redis; a real Redis keeps it).
+    Runs in a background thread so the API starts at once; /api/precheck answers 503 until it is 'ready'."""
+    import threading
+    import time
+
+    if next(CLIENT.scan_iter("feat:user:*", count=100), None) is not None:
+        STATUS.update(state="ready")
+        return
+
+    def run():
+        STATUS.update(state="loading")
+        t0 = time.perf_counter()
+        try:
+            STATUS["rows"] = load_history(clear=False)
+            STATUS.update(state="ready", seconds=round(time.perf_counter() - t0, 1))
+        except Exception as e:                           # noqa: BLE001
+            STATUS.update(state="failed", error=f"{type(e).__name__}: {e}")
+
+    if background:
+        threading.Thread(target=run, daemon=True).start()
+    else:
+        run()
+
+
+def ready() -> bool:
+    return STATUS["state"] == "ready"
+
+
 def info() -> dict:
-    return {"backend": BACKEND, "keys": sum(1 for _ in CLIENT.scan_iter("feat:user:*", count=1000))}
+    return {"backend": BACKEND, **STATUS}

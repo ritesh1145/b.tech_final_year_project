@@ -28,6 +28,17 @@ export async function analyzeSms(smsText) {
 }
 
 export const analyzeTxn = (txnId) => get(`/api/analyze-txn/${txnId}`);
+// Check a payment BEFORE the PIN. 503 = feature store still loading after a restart (retry in a few seconds).
+export async function precheck(payment) {
+  const res = await fetch(`${BASE}/api/precheck`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payment),
+  });
+  if (res.status === 503) throw new Error("loading");
+  if (!res.ok) throw new Error(`Server error ${res.status}`);
+  return res.json();
+}
 export const getSamples = () => get("/api/samples");
 // filters: {limit, level ("Medium" or "Medium,High"), category, date_from, date_to, mode, unlabelled}
 export const getHistory = (filters = { limit: 10 }) => {

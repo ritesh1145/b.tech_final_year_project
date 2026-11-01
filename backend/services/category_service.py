@@ -29,6 +29,11 @@ try:
         _b["model"].set_params(n_jobs=1)
 except Exception as e:                                   # noqa: BLE001 - rules + playbook still work
     ERROR = f"{type(e).__name__}: {e}"
+try:                                                     # precheck classifier (ml/train_precheck_model.py), optional
+    MODELS["precheck"] = joblib.load(Path(path("out", "models")) / "cat_precheck.joblib")
+    MODELS["precheck"]["model"].set_params(n_jobs=1)
+except Exception:                                        # noqa: BLE001 - precheck then uses rules + SHAP fallback
+    pass
 
 
 def stage_of(txn_type: str) -> str:

@@ -101,3 +101,7 @@ button.btn-fraud { background: #d63a2f; }
 .tile b { font-size: 28px; }
 .chart-empty { height: 160px; display: flex; align-items: center; justify-content: center; background: #fafbfc;
                border: 1px dashed #d5dce4; border-radius: 8px; }
+.pc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pc-grid input { padding: 9px; border: 1px solid #c8d0d9; border-radius: 8px; font-size: 13px; min-width: 0; }
+.pc-grid .wide { grid-column: 1 / -1; }
+@media (max-width: 600px) { .pc-grid { grid-template-columns: 1fr; } }

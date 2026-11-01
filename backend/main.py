@@ -5,18 +5,21 @@ Storage: MongoDB from docker-compose.yml (docker compose up -d); falls back to i
 """
 import asyncio
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Optional
 
+import pandas as pd
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from schemas import ActionIn, AlertMessage, AnalyzeResponse, FeedbackIn, ReportVpaIn, SMSRequest
+from schemas import ActionIn, AlertMessage, AnalyzeResponse, FeedbackIn, ParsedSMS, PrecheckIn, ReportVpaIn, SMSRequest
 from services.sms_parser import parse_sms
 from services.scoring import score_sms, band as rule_band, MODEL_VERSION as RULE_VERSION
 from services.ml_service import SERVICE
-from services import graph_service, category_service, storage, results_service
+from services import graph_service, category_service, storage, results_service, features, precheck_service
 
 log = logging.getLogger("upi")
 
@@ -59,6 +62,8 @@ ALERT_BANDS = {"Medium", "High", "Critical"}
 @asynccontextmanager
 async def lifespan(_app):
     manager.loop = asyncio.get_running_loop()
+    if os.environ.get("FEATURE_STORE_PRELOAD", "1") != "0":
+        features.ensure_loaded()                         # dataset history -> live feature store (background)
     yield
 
 
@@ -95,7 +100,7 @@ def health():
     return {"status": "ok", "models_loaded": SERVICE.ready, "error": SERVICE.error or None,
             "graph_evidence": graph_service.EVENTS is not None,
             "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE, "graph_importance_error": graph_service.IMPORTANCE_ERROR or None,
-            "storage": storage.info(),
+            "storage": storage.info(), "precheck": precheck_service.info(),
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
 
 
@@ -156,6 +161,41 @@ def analyze_txn(txn_id: str):
                              payee_reputation=storage.entity_risk(payee), **cat)
     return _store(result, mode="full_context", sms_text=r.sms_text, user_id=r.user_id, payee=payee,
                   features=X.iloc[0][SERVICE.full["features"]].to_dict(), t0=t0, txn_id=txn_id)
+
+
+# ---------------- pre-payment check (Phase 3 + 4) ----------------
+@app.post("/api/precheck", response_model=AnalyzeResponse)
+def precheck(req: PrecheckIn):
+    """Score a payment BEFORE the PIN: payment details + live history and graph features from the Redis feature
+    store -> calibrated risk, SHAP reasons, fraud type and advice. The phone app should fail open: if this does
+    not answer within ~1 s, warn "couldn't verify" and let the user continue."""
+    t0 = time.perf_counter()
+    if not precheck_service.READY:
+        raise HTTPException(status_code=503, detail=f"precheck model not loaded: {precheck_service.ERROR}")
+    if not features.ready():
+        raise HTTPException(status_code=503, detail=f"feature store {features.STATUS['state']}, try again shortly",
+                            headers={"Retry-After": "5"})
+    if "@" not in req.payee_vpa:
+        raise HTTPException(status_code=422, detail="payee_vpa is not a UPI id")
+    pred_id = storage.new_pred_id()
+    p, risk_band, factors, base, feats = precheck_service.score(
+        user_id=req.user_id, payee=req.payee_vpa.strip().lower(), amount=req.amount, channel=req.channel,
+        app=req.app, device_id=req.device_id, user_vpa=req.user_vpa, ts=req.timestamp or datetime.now(),
+        record=req.record, txn_id=pred_id)
+    text = req.text or ""
+    parsed = parse_sms(text) if text else ParsedSMS()
+    parsed = ParsedSMS(amount=req.amount, vpa=req.payee_vpa, txn_type="payment",
+                       contains_url_or_phone=parsed.contains_url_or_phone, urgency_score=parsed.urgency_score)
+    rule_text = text + (" collect request" if req.channel == "collect" else "")   # collect channel -> C1 rule
+    X = pd.DataFrame([feats])
+    cat = category_service.classify("precheck", X, rule_text, parsed.contains_url_or_phone, None, factors,
+                                    risk_band, parsed.txn_type)
+    result = AnalyzeResponse(id=pred_id, mode="precheck", risk_score=p, risk_band=risk_band, parsed=parsed,
+                             top_factors=factors, base_value=base, model_version=precheck_service.VERSION,
+                             payee_reputation=storage.entity_risk(req.payee_vpa), **cat)
+    summary = f"{req.channel} payment Rs {req.amount:,.0f} to {req.payee_vpa}" + (f": {text}" if text else "")
+    return _store(result, mode="precheck", sms_text=summary, user_id=req.user_id, payee=req.payee_vpa,
+                  features=feats, t0=t0)
 
 
 # ---------------- feedback and reports (Phase 6) ----------------

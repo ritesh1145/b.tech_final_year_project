@@ -40,7 +40,7 @@ See `docs/results_feature_parity.md` and `docs/v3/results_feature_parity.md`.
 Read 0.5 ms median / 1.1 ms p95, write 0.7 / 1.4 ms (in-memory store; a real Redis adds one network round trip
 per pipeline). Not yet measured on a real Redis server (Docker was not running).
 
-## Not done yet
-The analyze endpoints do not call the store yet. Using it live needs an input that carries user, device and payee
-(the guide's `POST /api/precheck` from the phone app), then the full A+B+C model can score live checks instead of
-the text-only model.
+## Used by
+`POST /api/precheck` reads these features for every pre-payment check and records the attempt; see `docs/precheck.md`
+(end-to-end check through the real endpoint: 0 mismatches on v2 and v3). At startup the API loads the dataset history
+into the store in the background.

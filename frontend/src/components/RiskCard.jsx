@@ -35,6 +35,7 @@ function Advice({ result }) {
 const MODE = {
   text_only: "Text-only model (SMS content, 10 features)",
   full_context: "Full-context model (SMS + user history + graph, 36 features)",
+  precheck: "Precheck model (payment details + live history and graph features, before any SMS)",
 };
 
 function Feedback({ result, onSaved }) {
