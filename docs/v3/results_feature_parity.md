@@ -31,7 +31,7 @@ The 4,998 test-period rows are included.
 ## Speed of the store (fakeredis)
 | step | mean ms | p50 ms | p95 ms | p99 ms |
 |---|---|---|---|---|
-| get_features (read, 1 pipeline) | 0.644 | 0.547 | 1.080 | 1.552 |
-| update_features (write, 1 pipeline) | 0.877 | 0.744 | 1.439 | 2.052 |
+| get_features (read, 1 pipeline) | 1.471 | 1.010 | 2.814 | 5.314 |
+| update_features (write, 1 pipeline) | 2.051 | 1.385 | 4.059 | 7.986 |
 
 With fakeredis the store runs inside the Python process, so these times leave out the network; a real Redis on the same machine adds roughly 0.1-0.3 ms per pipeline (one round trip each).

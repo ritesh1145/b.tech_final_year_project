@@ -88,6 +88,64 @@ v1 errors on the tuning set (what the fixes were written from):
 | G49 | urgent | 1 | 0 (score 1) | Win iPhone 16! Pay Rs 99 registration to luckydraw.win@ybl. Offer ends |
 | G50 | txn_type | debit | unknown | Debit alert: Rs 6,000.00 withdrawn at ATM S1AN0012 on 10-10-26. Avl ba |
 
+## 1b. Blind set (new formats only)
+`data/eval/sms_parser_blind.csv`, 30 SMS in formats that are in neither set above: amounts in lakh
+(`Rs 2.5 lakh`, `Rs 1,25,000`), postpaid / utility / card bills, Hindi-English mixes (romanised and Devanagari) and
+collect / AutoPay requests. Labelled with the same rules before the parser was run on them; the parser was **not**
+changed afterwards (the errors below are for the parser owner).
+
+| metric | blind v2 |
+|---|---|
+| amount | 0.80 |
+| vpa | 1.00 |
+| txn_type | 0.60 |
+| link_or_phone | 0.93 |
+| urgent | 0.83 |
+| all five fields | 0.33 |
+| link/phone precision | 1.00 |
+| link/phone recall | 0.80 |
+| urgent precision | 0.60 |
+| urgent recall | 0.50 |
+
+By style:
+
+| style | n | amount | vpa | txn_type | link_or_phone | urgent | all five |
+|---|---|---|---|---|---|---|---|
+| collect | 6 | 1.00 | 1.00 | 0.83 | 1.00 | 0.67 | 0.50 |
+| hinglish | 8 | 0.88 | 1.00 | 0.25 | 1.00 | 0.88 | 0.25 |
+| lakh | 9 | 0.44 | 1.00 | 0.89 | 1.00 | 0.89 | 0.33 |
+| postpaid | 7 | 1.00 | 1.00 | 0.43 | 0.71 | 0.86 | 0.29 |
+
+Errors on the blind set (25 field errors):
+
+| id | field | expected | parsed | sms |
+|---|---|---|---|---|
+| B01 | amount | 250000.0 | 2.5 | Rs 2.5 lakh debited from A/c XX4410 on 05-Dec-26 to VPA sharma.builder |
+| B03 | amount | 500000.0 | 5.0 | Congratulations! You have won Rs 5 Lakh in KBC Lucky Draw. To claim, p |
+| B03 | urgent | 1 | 0 (score 1) | Congratulations! You have won Rs 5 Lakh in KBC Lucky Draw. To claim, p |
+| B04 | amount | 120000.0 | 1.2 | You paid ₹1.2 lakh to Gupta Jewellers (guptajewellers@axl) using Phone |
+| B05 | txn_type | debit | unknown | Rs.3,00,000/- transferred from your SBI a/c XX2290 to sunita.das@oksbi |
+| B07 | txn_type | unknown | debit | Your Airtel Postpaid bill of Rs 1,249.00 for 9812345678 is due on 15-D |
+| B08 | txn_type | unknown | debit | Payment of Rs 899.00 received for your Jio Postpaid number 70XXXX1234  |
+| B09 | txn_type | unknown | debit | Vi Postpaid: Bill amt Rs 649 overdue. Pay by today to avoid outgoing c |
+| B09 | link_or_phone | 1 | 0 | Vi Postpaid: Bill amt Rs 649 overdue. Pay by today to avoid outgoing c |
+| B09 | urgent | 1 | 0 (score 1) | Vi Postpaid: Bill amt Rs 649 overdue. Pay by today to avoid outgoing c |
+| B11 | link_or_phone | 1 | 0 | BESCOM: Bill of Rs 2,315 for RR No. EL12345 generated. Due date 20-12- |
+| B12 | txn_type | debit | unknown | Aapke khate XX5521 se Rs 750 kat gaye, UPI ID chai.wala@paytm ko 06/12 |
+| B13 | txn_type | credit | unknown | Badhai ho! Aapke khate me Rs 2,000 jama hue, bheja hai mummy.verma@oka |
+| B15 | txn_type | alert | unknown | Bhai galti se aapko Rs 5000 bhej diye, please wapas kar do 9876012345@ |
+| B15 | urgent | 0 | 1 (score 3) | Bhai galti se aapko Rs 5000 bhej diye, please wapas kar do 9876012345@ |
+| B16 | txn_type | debit | unknown | प्रिय ग्राहक, आपके खाते से ₹1,500 UPI द्वारा rohit.kumar@okicici को भे |
+| B18 | urgent | 0 | 1 (score 3) | IRCTC has sent you a collect request of INR 1,845.50 from irctc@sbi. E |
+| B19 | urgent | 1 | 0 (score 1) | Collect request: cashback.reward@upi is requesting Rs 4,999.00. Enter  |
+| B22 | amount | 175000.0 | 1.75 | Rs 1.75 lakh auto-debit (NACH) scheduled on 10-Dec-26 for HDFC Home Lo |
+| B23 | amount | 100000.0 | 1.0 | Aapke account XX3301 me Rs 1 lakh credit hue, from VPA property.deal@o |
+| B23 | txn_type | credit | unknown | Aapke account XX3301 me Rs 1 lakh credit hue, from VPA property.deal@o |
+| B25 | txn_type | unknown | credit | Payment of Rs 15,430.00 towards your ICICI Credit Card XX4005 received |
+| B26 | txn_type | unknown | request | UPI collect request of Rs 2,200 from swiggy.refund@icici has been decl |
+| B27 | amount | 1250000.0 | 12.5 | Rs 12.5 lakh received in your A/c XX0091 via UPI/IMPS from acmecorp.pa |
+| B29 | txn_type | alert | unknown | Mummy: beta Rs 2000 bhej do, mera naya number 9988776655 hai, GPay kar |
+
 ## 2. Agreement with the generator on all 15,000 dataset SMS
 | check | rows | agreement |
 |---|---|---|
@@ -122,12 +180,12 @@ generator's columns. Same 15,000 SMS.
 | a_vpa_missing | 359 | 0.976 |
 | a_vpa_scam_word | 0 | 1.000 |
 
-Text-model score: mean |difference| 0.0001, max 0.306.
-Risk band changes on **2 of 15,000 SMS (0.01%)**.
-Test-period PR-AUC of the text model: 0.914 on trained-on features, 0.914 on live parser features.
+Text-model score: mean |difference| 0.0001, max 0.350.
+Risk band changes on **1 of 15,000 SMS (0.01%)**.
+Test-period PR-AUC of the text model: 0.916 on trained-on features, 0.916 on live parser features.
 
 | trained-on band | High | Low | Medium |
 |---|---|---|---|
-| High | 1318 | 0 | 0 |
-| Low | 0 | 12031 | 0 |
-| Medium | 0 | 2 | 1649 |
+| High | 1262 | 0 | 0 |
+| Low | 0 | 12004 | 0 |
+| Medium | 0 | 1 | 1733 |

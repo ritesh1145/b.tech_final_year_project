@@ -6,10 +6,14 @@ text the user saw (collect-request note, payment-link message). There is no tran
 model is xgb_precheck (ml/train_precheck_model.py): payment features + the live history and graph features
 from the Redis feature store (services/features.py, parity-checked against the training data).
 
-Flow:  build features -> XGBoost -> isotonic calibration -> Low / Medium / High (validation thresholds)
+Flow:  build features -> XGBoost -> live GraphSAGE score and fusion (graph_service, if available)
+       -> isotonic calibration -> Low / Medium / High (validation thresholds)
        -> SHAP top reasons in plain words -> fraud type + advice (Medium or higher) -> record the attempt
+Without the graph score (torch or the model missing, embeddings not ready, too slow) the score is the
+XGBoost-only score with its own calibration and thresholds, exactly as before the fusion.
 """
 import math
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from schemas import Factor
-from services import features
+from services import features, graph_service, storage
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ml"))
@@ -106,7 +110,7 @@ def describe(name: str, f: dict) -> str:
 
 def score(*, user_id: str, payee: str, amount: float, channel: str, app: Optional[str], device_id: Optional[str],
           user_vpa: Optional[str], ts: datetime, record: bool, txn_id: str, k: int = 5):
-    """Returns (risk score, band, factors, base value, feature dict)."""
+    """Returns (risk score, band, factors, base value, feature dict, graph info)."""
     txn = {"txn_id": txn_id, "timestamp": pd.Timestamp(ts), "user_id": user_id, "receiver_vpa": payee,
            "device_id": device_id or f"unknown-device:{user_id}", "amount": amount,
            "txn_type": "collect" if channel == "collect" else "debit",          # as in the training data
@@ -115,7 +119,14 @@ def score(*, user_id: str, payee: str, amount: float, channel: str, app: Optiona
     f = {**payment_features(amount, ts, payee, app, channel), **live}
     x = np.array([[f.get(c, 0.0) for c in FEATURES]], dtype=np.float32)
     raw = float(MODEL.predict_proba(x)[0, 1])
-    p = float(CAL.predict([raw])[0])
+    p_xgb = float(CAL.predict([raw])[0])
+    g = graph_service.graph_score(user_id, payee, txn["device_id"], amount, ts)
+    fused = graph_service.fuse("precheck", raw, g, VERSION)
+    p, risk_band = (fused["score"], graph_service.band(fused["score"], fused["thresholds"])) if fused else (p_xgb, band(p_xgb))
+    graph = {"graphsage_prob": g["graphsage_prob"],
+             "xgb_score": round(p_xgb, 3), "fused": fused is not None, "weight_xgb": fused["w"] if fused else None,
+             "model_version": fused["version"] if fused else VERSION, "reason": g.get("reason"),
+             "known_nodes": g.get("known"), "contribution": graph_service.contribution(raw, g, fused)}
     sv = EXPLAINER.shap_values(x)
     sv = np.asarray(sv[1] if isinstance(sv, list) else sv)[0]
     base = float(np.ravel(EXPLAINER.expected_value)[-1])
@@ -125,9 +136,26 @@ def score(*, user_id: str, payee: str, amount: float, channel: str, app: Optiona
         merged[key] = merged.get(key, 0.0) + float(val)
     top = sorted(merged.items(), key=lambda kv: -abs(kv[1]))[:k]
     factors: List[Factor] = [Factor(feature=n, impact=round(v, 3), description=describe(n, f)) for n, v in top]
-    return round(p, 3), band(p), factors, round(base, 3), {c: f.get(c, 0.0) for c in FEATURES}
+    return round(p, 3), risk_band, factors, round(base, 3), {c: f.get(c, 0.0) for c in FEATURES}, graph
 
 
 def info() -> dict:
     return {"ready": READY, "error": ERROR or None, "version": VERSION if READY else None,
             "thresholds": THRESHOLDS if READY else None, "feature_store": features.info()}
+
+
+def drift_report(limit: int = 500) -> dict:
+    """Drift of the stored precheck checks vs the live model (ml/drift.py, ml/retrain.py --reference)."""
+    import drift
+    ref_file = os.path.join(path("out", "models"), "drift_ref_precheck.joblib")
+    if not os.path.exists(ref_file):
+        return {"available": False, "error": "no drift reference: run python ml/retrain.py --reference"}
+    ref = joblib.load(ref_file)
+    docs = storage.recent_checks("precheck", limit)
+    out = {"available": True, "reference_version": ref["version"], "live_version": VERSION,
+           "reference_out_of_date": ref["version"] != VERSION, "n_checks": len(docs)}
+    if len(docs) < 50:
+        return {**out, "level": None, "note": "fewer than 50 stored checks: not enough to measure drift"}
+    X = pd.DataFrame([d["features"] for d in docs])
+    scores = [d["scores"].get("xgb", d["scores"]["risk"]) for d in docs]
+    return {**out, **drift.report(ref, X, scores)}

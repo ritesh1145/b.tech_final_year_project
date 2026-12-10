@@ -19,7 +19,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from schemas import ActionIn, AlertMessage, AnalyzeResponse, FeedbackIn, ParsedSMS, PrecheckIn, ReportVpaIn, SMSRequest
+from schemas import ActionIn, AlertMessage, AnalyzeResponse, Factor, FeedbackIn, ParsedSMS, PrecheckIn, ReportVpaIn, SMSRequest
 from services.sms_parser import parse_sms
 from services.scoring import score_sms, band as rule_band, MODEL_VERSION as RULE_VERSION
 from services.ml_service import SERVICE
@@ -99,13 +99,28 @@ def _store(result: AnalyzeResponse, *, mode, sms_text, user_id, payee, features,
     return result
 
 
+def _graph_factor(graph: dict) -> list:
+    """The graph model's reason line, appended after the SHAP reasons (and after the fraud type is chosen, so the
+    categoriser's SHAP fallback sees the same reasons as before)."""
+    text = graph_service.reason(graph)
+    return [Factor(feature="graphsage", impact=graph["contribution"], description=text)] if text else []
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "models_loaded": SERVICE.ready, "error": SERVICE.error or None,
             "graph_evidence": graph_service.EVENTS is not None,
             "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE, "graph_importance_error": graph_service.IMPORTANCE_ERROR or None,
-            "storage": storage.info(), "precheck": precheck_service.info(), "config": os.environ["UPI_CONFIG"],
+            "storage": storage.info(), "precheck": precheck_service.info(), "graph_score": graph_service.graph_info(),
+            "config": os.environ["UPI_CONFIG"],
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
+
+
+@app.get("/api/drift")
+def drift_report(limit: int = 500):
+    """PSI per feature and of the XGBoost precheck score: the last `limit` stored checks vs the live model's
+    validation days (reference from `python ml/retrain.py --reference`). Levels: stable < 0.10 <= warning < 0.25 <= drift."""
+    return precheck_service.drift_report(limit)
 
 
 @app.post("/api/analyze-sms", response_model=AnalyzeResponse)
@@ -153,13 +168,21 @@ def analyze_txn(txn_id: str):
     (p, factors, base, band, _), r = out
     parsed = parse_sms(r.sms_text)
     X = SERVICE.feat.loc[[txn_id]]
+    payee = None if r.receiver_vpa != r.receiver_vpa else r.receiver_vpa          # NaN check
+    g = graph_service.graph_score(r.user_id, payee, r.device_id, float(r.amount), r.timestamp)
+    fused = graph_service.fuse("full", p, g, "xgboost-full-v1")
+    graph = {"graphsage_prob": g["graphsage_prob"],
+             "xgb_score": round(p, 3), "fused": fused is not None, "weight_xgb": fused["w"] if fused else None,
+             "model_version": fused["version"] if fused else "xgboost-full-v1", "reason": g.get("reason"),
+             "known_nodes": g.get("known"), "contribution": graph_service.contribution(p, g, fused)}
+    if fused:
+        p, band = fused["score"], graph_service.band(fused["score"], fused["thresholds"])
     cat = category_service.classify("full", X, r.sms_text, parsed.contains_url_or_phone,
                                     r.sender_header, factors, band, parsed.txn_type)
-    payee = None if r.receiver_vpa != r.receiver_vpa else r.receiver_vpa          # NaN check
     result = AnalyzeResponse(id=storage.new_pred_id(), mode="full_context", risk_score=round(p, 3), risk_band=band,
-                             parsed=parsed, top_factors=factors, base_value=base,
+                             parsed=parsed, top_factors=factors + _graph_factor(graph), base_value=base,
                              graph_evidence=graph_service.evidence_for_txn(txn_id),
-                             model_version="xgboost-full-v1",
+                             model_version=graph["model_version"], graph_score=graph,
                              ground_truth={"is_fraud": int(r.is_fraud), "scenario": r.fraud_scenario,
                                            "user_id": r.user_id, "receiver_vpa": payee},
                              payee_reputation=storage.entity_risk(payee), **cat)
@@ -182,7 +205,7 @@ def precheck(req: PrecheckIn):
     if "@" not in req.payee_vpa:
         raise HTTPException(status_code=422, detail="payee_vpa is not a UPI id")
     pred_id = storage.new_pred_id()
-    p, risk_band, factors, base, feats = precheck_service.score(
+    p, risk_band, factors, base, feats, graph = precheck_service.score(
         user_id=req.user_id, payee=req.payee_vpa.strip().lower(), amount=req.amount, channel=req.channel,
         app=req.app, device_id=req.device_id, user_vpa=req.user_vpa, ts=req.timestamp or datetime.now(),
         record=req.record, txn_id=pred_id)
@@ -195,7 +218,8 @@ def precheck(req: PrecheckIn):
     cat = category_service.classify("precheck", X, rule_text, parsed.contains_url_or_phone, None, factors,
                                     risk_band, parsed.txn_type)
     result = AnalyzeResponse(id=pred_id, mode="precheck", risk_score=p, risk_band=risk_band, parsed=parsed,
-                             top_factors=factors, base_value=base, model_version=precheck_service.VERSION,
+                             top_factors=factors + _graph_factor(graph), base_value=base,
+                             model_version=graph["model_version"], graph_score=graph,
                              payee_reputation=storage.entity_risk(req.payee_vpa), **cat)
     summary = f"{req.channel} payment Rs {req.amount:,.0f} to {req.payee_vpa}" + (f": {text}" if text else "")
     return _store(result, mode="precheck", sms_text=summary, user_id=req.user_id, payee=req.payee_vpa,

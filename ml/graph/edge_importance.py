@@ -2,7 +2,7 @@
 edge_importance.py - which graph edges drove GraphSAGE's score for one transaction? (guide 8.6)
 
 Method: gradient saliency on edge masks. Every edge of the transaction's 2-hop computation graph
-gets a mask weight 1.0 inside both SAGEConv layers; importance = |d logit / d mask|, the two
+gets a mask weight 1.0 inside every SAGEConv layer; importance = |d logit / d mask|, the two
 directions of an undirected edge are summed, and scores are scaled so the top edge is 1.0.
 Same snapshot protocol as training: a transaction on day d sees only edges from days < d.
 
@@ -22,7 +22,7 @@ from torch_geometric.explain.algorithm.utils import clear_masks, set_masks
 from torch_geometric.utils import k_hop_subgraph
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from train_graphsage import GraphSAGEClassifier, load, snapshot  # noqa: E402
+from train_graphsage import load, load_checkpoint, snapshot  # noqa: E402
 from config import path  # noqa: E402  (train_graphsage put ml/ on sys.path)
 
 
@@ -30,10 +30,7 @@ from config import path  # noqa: E402  (train_graphsage put ml/ on sys.path)
 def context():
     """Transactions, node names and the trained model (loaded once)."""
     df, n_nodes, sizes = load()
-    ck = torch.load(f"{path('out', 'models')}/graphsage.pt", weights_only=False)
-    model = GraphSAGEClassifier()
-    model.load_state_dict(ck["state"])
-    model.eval()
+    model, ck = load_checkpoint()
     U, V, _ = sizes
     names = np.empty(n_nodes, dtype=object)
     names[df.u.values] = df.user_id.values
@@ -44,23 +41,23 @@ def context():
     names[df.d.values] = df.device_id.values
     kinds = np.array(["user"] * U + ["vpa"] * V + ["device"] * (n_nodes - U - V), dtype=object)
     row_of = {t: i for i, t in enumerate(df.txn_id.values)}
-    return df, n_nodes, sizes, model, names, kinds, row_of, ck["threshold"]
+    return df, n_nodes, sizes, model, names, kinds, row_of, ck["threshold"], ck["params"]["max_nb"]
 
 
 @lru_cache(maxsize=32)
 def day_graph(d):
-    df, n_nodes, sizes, *_ = context()
-    return snapshot(df, n_nodes, sizes, d)
+    df, n_nodes, sizes, *_, max_nb = context()
+    return snapshot(df, n_nodes, sizes, d, max_nb)
 
 
 def explain(txn_id):
     """Full result for one transaction: probability, its centre nodes and every edge of the
     2-hop computation graph as (global_a, global_b, importance), sorted by importance."""
-    df, n_nodes, _, model, names, kinds, row_of, thr = context()
+    df, n_nodes, _, model, names, kinds, row_of, thr, _ = context()
     r = df.iloc[row_of[txn_id]]
     x, ei = day_graph(int(r.day))
     centres = [int(r.u), int(r.d)] + ([int(r.v)] if r.v >= 0 else [])
-    subset, sub_ei, mapping, _ = k_hop_subgraph(torch.tensor(centres), 2, ei, relabel_nodes=True,
+    subset, sub_ei, mapping, _ = k_hop_subgraph(torch.tensor(centres), model.layers, ei, relabel_nodes=True,
                                                 num_nodes=n_nodes)
     u, dv = mapping[0:1], mapping[1:2]
     v = mapping[2:3] if r.v >= 0 else torch.tensor([-1])
@@ -85,7 +82,19 @@ def explain(txn_id):
                    key=lambda t: -t[2])
     prob = float(torch.sigmoid(logit).item())
     return dict(prob=prob, threshold=thr, centres=centres, edges=edges, names=names, kinds=kinds,
-                day=int(r.day))
+                day=int(r.day), inputs=(x[subset], sub_ei, u, v, dv, e), subset=subset.numpy())
+
+
+@torch.no_grad()
+def prob_without(ex, drop):
+    """GraphSAGE probability with the given undirected edges (global id pairs) removed from the computation graph."""
+    _, _, _, model, *_ = context()
+    x, sub_ei, u, v, dv, e = ex["inputs"]
+    a, b = ex["subset"][sub_ei[0].numpy()], ex["subset"][sub_ei[1].numpy()]
+    key = np.minimum(a, b) * (len(ex["names"]) + 1) + np.maximum(a, b)
+    gone = {min(i, j) * (len(ex["names"]) + 1) + max(i, j) for i, j in drop}
+    keep = torch.tensor(~np.isin(key, list(gone)))
+    return float(torch.sigmoid(model(x, sub_ei[:, keep], u, v, dv, e)).item())
 
 
 def edge_importance(txn_id, top=40):

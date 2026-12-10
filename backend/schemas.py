@@ -56,6 +56,7 @@ class AnalyzeResponse(BaseModel):
     category: Optional[dict] = None       # fraud type C1-C9, only for Medium or higher
     advice: Optional[dict] = None         # playbook text (en / hi) and actions
     payee_reputation: Optional[dict] = None  # reports / confirmed fraud for this payee from stored feedback
+    graph_score: Optional[dict] = None    # live GraphSAGE score, XGBoost-only score, whether they were fused and why not
     latency_ms: Optional[float] = None
 
 

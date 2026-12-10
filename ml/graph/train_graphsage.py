@@ -58,8 +58,24 @@ def load(raw=RAW):
     return df, U + V + D, (U, V, D)
 
 
-def snapshot(df, n_nodes, sizes, d):
-    """Graph built ONLY from transactions on days < d. Returns (x, edge_index)."""
+def cap_neighbours(ei, k, seed=0):
+    """GraphSAGE-style neighbour sampling, fixed per snapshot: every node keeps at most k incoming edges
+    (a seeded random choice), so the same day always gives the same graph (training, offline and live)."""
+    if k is None or ei.shape[1] == 0:
+        return ei
+    rng = np.random.default_rng(seed)
+    perm = rng.permutation(ei.shape[1])
+    e = ei[:, perm]
+    order = np.argsort(e[1], kind="stable")
+    e = e[:, order]
+    first = np.r_[0, np.flatnonzero(np.diff(e[1])) + 1]
+    rank = np.arange(e.shape[1]) - np.repeat(first, np.diff(np.r_[first, e.shape[1]]))
+    return e[:, rank < k]
+
+
+def snapshot(df, n_nodes, sizes, d, max_nb=None):
+    """Graph built ONLY from transactions on days < d. Returns (x, edge_index).
+    max_nb: keep at most max_nb neighbours per node (None = all, the default model)."""
     past = df[df.day < d]
     U, V, D = sizes
     x = np.zeros((n_nodes, 7), dtype=np.float32)
@@ -85,7 +101,7 @@ def snapshot(df, n_nodes, sizes, d):
             x[:, 5] += np.bincount(node_ids, weights=am, minlength=n_nodes) / safe
             x[:, 6] += np.bincount(node_ids, weights=ni, minlength=n_nodes) / safe
         pairs = np.unique(np.stack([s, t], 1), axis=0)
-        ei = np.concatenate([pairs.T, pairs.T[::-1]], axis=1)       # undirected
+        ei = cap_neighbours(np.concatenate([pairs.T, pairs.T[::-1]], axis=1), max_nb, seed=d)   # undirected
     else:
         ei = np.zeros((2, 0), dtype=np.int64)
     return torch.tensor(x), torch.tensor(ei, dtype=torch.long)
@@ -93,17 +109,28 @@ def snapshot(df, n_nodes, sizes, d):
 
 # ----------------------------------------------------------------------------- model
 class GraphSAGEClassifier(nn.Module):
-    def __init__(self, in_dim=7, hid=64, edge_dim=3, use_edge_feats=True):
+    """layers SAGEConv layers of size hid (c1, c2, then extra ones), then a small head on [user, payee, device, e]."""
+
+    def __init__(self, in_dim=7, hid=64, edge_dim=3, use_edge_feats=True, layers=2):
         super().__init__()
-        self.c1, self.c2 = SAGEConv(in_dim, hid), SAGEConv(hid, hid)
+        self.c1 = SAGEConv(in_dim, hid)
+        if layers >= 2:
+            self.c2 = SAGEConv(hid, hid)
+        self.extra = nn.ModuleList([SAGEConv(hid, hid) for _ in range(layers - 2)])
+        self.layers = layers
         self.use_edge_feats = use_edge_feats
         self.head = nn.Sequential(nn.Linear(3 * hid + (edge_dim if use_edge_feats else 0), hid),
                                   nn.ReLU(), nn.Dropout(0.2), nn.Linear(hid, 1))
 
+    def convs(self):
+        return [self.c1] + ([self.c2] if self.layers >= 2 else []) + list(self.extra)
+
     def forward(self, x, ei, u, v, d, e):
-        h = F.relu(self.c1(x, ei))
-        h = F.dropout(h, 0.2, self.training)
-        h = F.relu(self.c2(h, ei))
+        cs = self.convs()
+        h = F.relu(cs[0](x, ei))
+        for c in cs[1:]:
+            h = F.dropout(h, 0.2, self.training)
+            h = F.relu(c(h, ei))
         hv = h[v.clamp(min=0)] * (v >= 0).float().unsqueeze(1)       # zero vector if no payee
         parts = [h[u], hv, h[d]] + ([e] if self.use_edge_feats else [])
         return self.head(torch.cat(parts, 1)).squeeze(1)
@@ -135,14 +162,35 @@ def best_threshold(y, p):
     return float(th[int(np.argmax(2 * pr[:-1] * rc[:-1] / np.maximum(pr[:-1] + rc[:-1], 1e-9)))])
 
 
-def run(df, snaps, tens, seed, epochs, use_edge_feats=True, verbose=False):
+def gnn_params():
+    """Model settings from the config's gnn: section (defaults = the original model)."""
+    p = {"hid": 64, "layers": 2, "max_nb": None, "lr": 0.005}
+    p.update(load_config().get("gnn") or {})
+    return p
+
+
+def model_kwargs(p):
+    return {"hid": p["hid"], "layers": p["layers"]}
+
+
+def load_checkpoint(file=None):
+    """(model in eval mode, checkpoint). Checkpoints saved before the gnn: settings existed use the defaults."""
+    ck = torch.load(file or f"{path('out', 'models')}/graphsage.pt", weights_only=False)
+    ck.setdefault("params", {"hid": 64, "layers": 2, "max_nb": None, "lr": 0.005})
+    model = GraphSAGEClassifier(**model_kwargs(ck["params"]))
+    model.load_state_dict(ck["state"])
+    return model.eval(), ck
+
+
+def run(df, snaps, tens, seed, epochs, use_edge_feats=True, verbose=False, params=None):
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
     tr_end, va_end, n_days = split_days(df.timestamp)
     tr_days, va_days, te_days = list(range(0, tr_end)), list(range(tr_end, va_end)), list(range(va_end, n_days))
     pos = df[df.day < tr_end].is_fraud.mean()
     pw = torch.tensor((1 - pos) / pos)
-    model = GraphSAGEClassifier(use_edge_feats=use_edge_feats)
-    opt = torch.optim.Adam(model.parameters(), lr=0.005, weight_decay=1e-5)
+    p = params or gnn_params()
+    model = GraphSAGEClassifier(use_edge_feats=use_edge_feats, **model_kwargs(p))
+    opt = torch.optim.Adam(model.parameters(), lr=p["lr"], weight_decay=1e-5)
     best, best_state, wait = -1, None, 0
     for ep in range(epochs):
         model.train()
@@ -191,7 +239,9 @@ def main():
     df, n_nodes, sizes = load()
     print(f"nodes {n_nodes} (users {sizes[0]}, VPAs {sizes[1]}, devices {sizes[2]}) | txns {len(df)}")
     n_days = split_days(df.timestamp)[2]
-    snaps = {d: snapshot(df, n_nodes, sizes, d) for d in range(n_days)}
+    params = gnn_params()
+    print("model settings:", params)
+    snaps = {d: snapshot(df, n_nodes, sizes, d, params["max_nb"]) for d in range(n_days)}
     tens = {d: day_tensors(df, d) for d in range(n_days)}
     print(f"built {n_days} daily snapshots in {time.time() - t0:.0f}s "
           f"(day {n_days - 1} graph: {snaps[n_days - 1][1].shape[1] // 2} edges)")
@@ -220,11 +270,14 @@ def main():
     scen = (tt[tt.is_fraud == 1].groupby("fraud_scenario").pred.agg(["count", "mean"]).round(3)
             .rename(columns={"count": "n_test_frauds", "mean": "recall"}).reset_index())
     preds.to_csv(path("data", "gnn_preds"), index=False)
-    torch.save({"state": model.state_dict(), "threshold": thr}, f"{path('out', 'models')}/graphsage.pt")
+    torch.save({"state": model.state_dict(), "threshold": thr, "params": params},
+               f"{path('out', 'models')}/graphsage.pt")
     rep = f"""# GraphSAGE results (time-based split, same as the XGBoost baselines)
 
 Snapshot protocol: a transaction on day d sees only edges from days < d. No labels in the graph.
 Mean ± std over {len(seeds)} seeds. Threshold from validation. Primary metric: PR-AUC.
+Model settings (config `gnn:` section, chosen by `ml/graph/tune_graphsage.py` on validation PR-AUC): hidden {params["hid"]},
+layers {params["layers"]}, neighbours per node {params["max_nb"] or "all"}, learning rate {params["lr"]}.
 
 ## Standalone GraphSAGE
 {md(table)}

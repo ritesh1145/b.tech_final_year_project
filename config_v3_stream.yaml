@@ -1,0 +1,45 @@
+# Experiment H (retraining loop, ml/retrain.py --experiment): a longer run of the v3 generator, used as a stream.
+# Days 0-179 = the history the first model is trained on (train 0-149, validation 150-179), then 13 new weeks
+# (days 180-270) arrive one at a time. Data from:
+#   python ml/generate_v3.py -n 45200 --users 1000 --days 271 --seed 7 -o data/raw/upi_v3_stream.csv
+# then graph/graph_features.py and features/build_features.py with UPI_CONFIG=config_v3_stream.yaml.
+# XGBoost and risk settings are copied unchanged from config_v3.yaml.
+data:
+  raw: data/raw/upi_v3_stream.csv
+  features: data/processed/v3_stream/features.csv
+  graph_features: data/processed/v3_stream/graph_features.csv
+  gnn_preds: data/processed/v3_stream/gnn_preds.csv
+split:
+  train_frac: 0.667
+  val_frac: 0.167
+seeds: [42, 43, 44, 45, 46]
+xgb:
+  full:
+    n_estimators: 200
+    max_depth: 8
+    learning_rate: 0.03
+    subsample: 1.0
+    colsample_bytree: 0.6
+    min_child_weight: 5
+    reg_lambda: 1
+  precheck:
+    n_estimators: 200
+    max_depth: 6
+    learning_rate: 0.05
+    subsample: 1.0
+    colsample_bytree: 0.6
+    min_child_weight: 1
+    reg_lambda: 3
+risk:
+  high_precision: 0.8
+  medium_recall: 0.9
+  alert_budget: 0.10
+retrain:               # ml/retrain.py
+  first_week_day: 180  # stream: first day after the initial history
+  weeks: 13
+  window_days: 150     # rolling training window (most recent labelled days before the validation window)
+  val_days: 30         # validation window = the most recent labelled days
+out:
+  models: ml/models/v3/retrain
+  docs: docs/v3
+  images: docs/v3/images

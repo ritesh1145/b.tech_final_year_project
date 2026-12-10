@@ -1,0 +1,31 @@
+id,style,sms_text,amount,vpa,txn_type,link_or_phone,urgent
+B01,lakh,"Rs 2.5 lakh debited from A/c XX4410 on 05-Dec-26 to VPA sharma.builders@okhdfcbank. UPI Ref 634512908811. If not done by you, call 18002586161 -HDFC Bank",250000,sharma.builders@okhdfcbank,debit,0,0
+B02,lakh,"INR 1,25,000.00 credited to A/c XX7781 from VPA infotech.salary@icici on 01-12-26. Avl Bal INR 1,48,220.15 -ICICI Bank",125000,infotech.salary@icici,credit,0,0
+B03,lakh,"Congratulations! You have won Rs 5 Lakh in KBC Lucky Draw. To claim, pay processing fee Rs 4,999 to kbc.claims@ybl. Offer valid for 24 hours only. Call 9876543210",500000,kbc.claims@ybl,alert,1,1
+B04,lakh,"You paid ₹1.2 lakh to Gupta Jewellers (guptajewellers@axl) using PhonePe. UPI Ref No. 512309876543",120000,guptajewellers@axl,debit,0,0
+B05,lakh,"Rs.3,00,000/- transferred from your SBI a/c XX2290 to sunita.das@oksbi via UPI on 08Dec26. Ref no 634100223344. Not you? SMS BLOCK to 9223008333",300000,sunita.das@oksbi,debit,1,0
+B06,lakh,"Dear user Rs 1,50,000 has been credited to your account by mistake. Please return it immediately to refund.desk@upi or your account will be frozen in 2 hours. Call 8899776655",150000,refund.desk@upi,alert,1,1
+B07,postpaid,"Your Airtel Postpaid bill of Rs 1,249.00 for 9812345678 is due on 15-Dec-26. Pay via Airtel Thanks app or airtel.in/pay",1249,,unknown,1,0
+B08,postpaid,"Payment of Rs 899.00 received for your Jio Postpaid number 70XXXX1234 via UPI (jio@icici). Thank you! -Jio",899,jio@icici,unknown,0,0
+B09,postpaid,"Vi Postpaid: Bill amt Rs 649 overdue. Pay by today to avoid outgoing call barring. Pay now: vi.link/pay123",649,,unknown,1,1
+B10,collect,"BSNL Postpaid has requested Rs 520.00 via UPI collect request bsnl.billpay@sbi. Approve in your UPI app before 18-Dec-26.",520,bsnl.billpay@sbi,request,0,0
+B11,postpaid,"BESCOM: Bill of Rs 2,315 for RR No. EL12345 generated. Due date 20-12-2026. Pay at bescom.co.in",2315,,unknown,1,0
+B12,hinglish,"Aapke khate XX5521 se Rs 750 kat gaye, UPI ID chai.wala@paytm ko 06/12/26 ko. Ref 612398765432 -PNB",750,chai.wala@paytm,debit,0,0
+B13,hinglish,"Badhai ho! Aapke khate me Rs 2,000 jama hue, bheja hai mummy.verma@okaxis ne. -Kotak",2000,mummy.verma@okaxis,credit,0,0
+B14,hinglish,"Aapka KYC expire ho gaya hai, aaj raat 12 baje tak update karein warna account band ho jayega. Link: http://kyc-upd8.in/sbi",,,alert,1,1
+B15,hinglish,"Bhai galti se aapko Rs 5000 bhej diye, please wapas kar do 9876012345@ybl pe. Urgent hai, call karo 9876012345",5000,9876012345@ybl,alert,1,0
+B16,hinglish,"प्रिय ग्राहक, आपके खाते से ₹1,500 UPI द्वारा rohit.kumar@okicici को भेजे गए। Ref 623409871234 -BOB",1500,rohit.kumar@okicici,debit,0,0
+B17,collect,"Ramesh ne aapse Rs 300 maange hain UPI collect request se (ramesh.k@ybl). Approve karne ke liye UPI PIN daalein.",300,ramesh.k@ybl,request,0,0
+B18,collect,"IRCTC has sent you a collect request of INR 1,845.50 from irctc@sbi. Expires on 12-Dec-26. Ignore if not initiated by you.",1845.5,irctc@sbi,request,0,0
+B19,collect,"Collect request: cashback.reward@upi is requesting Rs 4,999.00. Enter UPI PIN to RECEIVE your cashback of Rs 4,999. Valid for 30 min only!",4999,cashback.reward@upi,request,0,1
+B20,lakh,"Your UPI AutoPay for LIC premium of Rs 1,12,350 (licindia@sbi) will execute on 15-Dec-26. To pause, open BHIM.",112350,licindia@sbi,unknown,0,0
+B21,collect,"PhonePe: Request of ₹12,000 received from olx.buyer22@ybl for 'item advance'. Tap Pay to accept.",12000,olx.buyer22@ybl,request,0,0
+B22,lakh,"Rs 1.75 lakh auto-debit (NACH) scheduled on 10-Dec-26 for HDFC Home Loan EMI from A/c XX8830. Maintain sufficient balance.",175000,,unknown,0,0
+B23,hinglish,"Aapke account XX3301 me Rs 1 lakh credit hue, from VPA property.deal@okaxis. Ref 619900112233 -Canara Bank",100000,property.deal@okaxis,credit,0,0
+B24,postpaid,"Dear Airtel postpaid user, your bill Rs 1,099 payment failed. Your number will be deactivated in 24 hrs. Update payment at http://airtel-bill.pay-now.co",1099,,alert,1,1
+B25,postpaid,"Payment of Rs 15,430.00 towards your ICICI Credit Card XX4005 received via UPI on 07-Dec-26. Thank you.",15430,,unknown,0,0
+B26,collect,"UPI collect request of Rs 2,200 from swiggy.refund@icici has been declined by you. -GPay",2200,swiggy.refund@icici,unknown,0,0
+B27,lakh,"Rs 12.5 lakh received in your A/c XX0091 via UPI/IMPS from acmecorp.payroll@hdfcbank. -HDFC Bank",1250000,acmecorp.payroll@hdfcbank,credit,0,0
+B28,hinglish,"Aapka OTP 482913 hai, Rs 8,500 ke payment ke liye amazonpay@apl ko. Kisi ke saath share na karein.",8500,amazonpay@apl,unknown,0,0
+B29,hinglish,"Mummy: beta Rs 2000 bhej do, mera naya number 9988776655 hai, GPay kar do",2000,,alert,1,0
+B30,postpaid,"Tata Play: Rs 399 recharge for Sub ID 1023456789 successful via UPI tataplay@hdfcbank. Next due 06-Jan-27.",399,tataplay@hdfcbank,unknown,0,0
