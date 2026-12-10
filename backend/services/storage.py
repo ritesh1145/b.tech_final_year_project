@@ -98,7 +98,7 @@ def save_prediction(pred_id: str, response: dict, *, mode: str, user_id: Optiona
         "pred_id": pred_id, "created_at": t, "mode": mode, "stage": response.get("stage"), "txn_id": txn_id,
         "user_hash": user_hash, "payee_hash": payee_hash,
         "features": {k: float(v) for k, v in features.items()},
-        "scores": {"risk": response["risk_score"]}, "risk_level": response["risk_band"],
+        "scores": _scores(response), "risk_level": response["risk_band"],
         "severity": response.get("severity"),
         "category": {k: cat.get(k) for k in ("primary", "secondary", "confidence", "source")} if cat else None,
         "suggestions_shown": {"en": adv.get("en", []), "actions": [a["id"] for a in adv.get("actions", [])]} if adv else None,
@@ -123,6 +123,24 @@ def save_prediction(pred_id: str, response: dict, *, mode: str, user_id: Optiona
                                 "$set": {"last_seen": t}}, upsert=True)
         _refresh_entity(payee_hash)
     return t
+
+
+def _scores(response: dict) -> dict:
+    """Shown risk score, plus the XGBoost-only and GraphSAGE scores when the graph score was fused in
+    (drift monitoring compares the XGBoost-only score with the model's validation scores)."""
+    out = {"risk": response["risk_score"]}
+    g = response.get("graph_score") or {}
+    if g:
+        out["xgb"] = g.get("xgb_score")
+        if g.get("graphsage_prob") is not None:
+            out["graphsage"] = round(float(g["graphsage_prob"]), 4)
+    return out
+
+
+def recent_checks(mode: str, limit: int = 500) -> list:
+    """Feature snapshots and scores of the most recent stored checks of one mode (for /api/drift)."""
+    return list(DB.predictions.find({"mode": mode}, {"_id": 0, "features": 1, "scores": 1, "created_at": 1})
+                .sort("created_at", -1).limit(limit))
 
 
 def _refresh_entity(entity_hash: str):

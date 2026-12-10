@@ -5,9 +5,13 @@ precheck_check.py - end-to-end check of POST /api/precheck against the offline p
 2. Sends every test-period PAYMENT through the real FastAPI endpoint, in time order, with its original
    timestamp, payer, payee, amount, app, device (and channel / payer VPA on v3). Other rows (phishing SMS,
    incoming credits) are added to the feature store directly, so its state follows the data exactly.
-3. For each check compares (a) the feature snapshot the API stored with the offline features, and
-   (b) the API's risk score with the trained model + calibrator applied to the offline features.
-Also reports the server-side latency of the checks (latency_ms, includes storage).
+3. For each check compares (a) the feature snapshot the API stored with the offline features,
+   (b) the live GraphSAGE probability the API used with the offline GraphSAGE prediction (gnn_preds.csv), and
+   (c) the API's risk score with the trained model + calibrator applied to the offline features - fused with the
+       GraphSAGE score as in fusion_precheck.joblib when the API fused it.
+   The graph embeddings for each day are prepared before that day's first check (in the live API a background
+   thread does this once a day), so every check can use the graph score; a fallback is counted as a failure.
+Also reports the server-side latency of the checks (latency_ms, includes the graph score and storage).
 
 Run from the repo root (in-memory MongoDB and Redis are used if no servers are running):
     python ml/evaluation/precheck_check.py              UPI_CONFIG=config_v3.yaml python ml/evaluation/precheck_check.py
@@ -33,7 +37,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
 from config import load_config, path, split_label, split_masks  # noqa: E402
-from services import features, storage  # noqa: E402
+from services import features, graph_service, storage  # noqa: E402
 from live_features import rows  # noqa: E402
 
 TOL = 1e-6
@@ -58,8 +62,12 @@ def main_():
     features.STATUS.update(state="ready")
     load_s = time.perf_counter() - t0
 
+    gnn_ok = graph_service.wait_ready()
+    fusion = joblib.load(os.path.join(path("out", "models"), "fusion_precheck.joblib")) if gnn_ok else None
+    gnn_off = pd.read_csv(path("data", "gnn_preds")).set_index("txn_id")[f"gnn_prob_s{fusion['gnn_seed']}"] if gnn_ok else None
     client = TestClient(main.app)
     feat_bad, score_diff, lat, bands, n_checks = 0, [], [], [], 0
+    gnn_diff, n_fused, xgb_bands = [], 0, []
     bad_examples = []
     for txn, (_, r) in zip(rows(raw[test]), raw[test].iterrows()):
         if not is_pay[r.name]:
@@ -69,6 +77,8 @@ def main_():
                 "device_id": r.device_id, "timestamp": r.timestamp.isoformat()}
         if "channel" in raw:
             body.update(channel=r.channel, user_vpa=r.user_vpa)
+        if gnn_ok:
+            graph_service.prepare(r.timestamp, wait=True)   # this day's embeddings, outside the timed request
         resp = client.post("/api/precheck", json=body)
         resp.raise_for_status()
         out = resp.json()
@@ -83,12 +93,34 @@ def main_():
                 if len(bad_examples) < 8:
                     bad_examples.append(f"{r.txn_id} {c}: api {snap[c]} vs offline {ref[c]}")
         x = ref[feats].to_numpy(dtype=np.float32).reshape(1, -1)
-        expected = float(cal.predict(model.predict_proba(x)[:, 1])[0])
+        x_raw = float(model.predict_proba(x)[0, 1])
+        p_xgb = float(cal.predict([x_raw])[0])
+        g = out["graph_score"]
+        xgb_bands.append(("High" if p_xgb >= bundle["thresholds"]["high"] else
+                          "Medium" if p_xgb >= bundle["thresholds"]["medium"] else "Low", int(r.is_fraud)))
+        if g["fused"]:
+            n_fused += 1
+            gnn_diff.append(abs(g["graphsage_prob"] - float(gnn_off[r.txn_id])))
+            s = fusion["w"] * x_raw + (1 - fusion["w"]) * g["graphsage_prob"]
+            expected = float(fusion["calibrator"].predict(np.array([s], dtype=np.float64))[0])
+        else:
+            expected = p_xgb
         score_diff.append(abs(out["risk_score"] - round(expected, 3)))
 
     lat, score_diff = np.array(lat), np.array(score_diff)
+    gnn_max = max(gnn_diff) if gnn_diff else float("nan")
+    fallbacks = dict(graph_service.GNN["fallbacks"])
     bt = pd.crosstab(pd.Series([b for b, _ in bands], name="band"), pd.Series([y for _, y in bands], name="is_fraud"))
-    verdict = "PASS" if feat_bad == 0 and score_diff.max() < 1e-9 else "FAIL"
+    xt = pd.crosstab(pd.Series([b for b, _ in xgb_bands], name="band"), pd.Series([y for _, y in xgb_bands], name="is_fraud"))
+    graph_ok = (not gnn_ok) or (n_fused == n_checks and gnn_max < 1e-6)
+    verdict = "PASS" if feat_bad == 0 and score_diff.max() < 1e-9 and graph_ok else "FAIL"
+    if gnn_ok:
+        graph_rows = (f"| live GraphSAGE probability vs offline gnn_preds.csv (seed {fusion['gnn_seed']}) | max difference "
+                      f"{gnn_max:.3g} over {len(gnn_diff):,} checks |\n"
+                      f"| checks scored with the fused score ({fusion['version']}, w = {fusion['w']:.1f}) | "
+                      f"**{n_fused:,} of {n_checks:,}**; fallbacks to XGBoost alone: {sum(fallbacks.values())} {fallbacks or ''} |")
+    else:
+        graph_rows = f"| live GraphSAGE score | not available ({graph_service.GNN['error']}): XGBoost-only scores checked |"
     rep = f"""# /api/precheck end-to-end check - {verdict}
 
 Script: `ml/evaluation/precheck_check.py` | data: `{load_config()["data"]["raw"]}` |
@@ -102,14 +134,23 @@ to the store directly.
 | check | result |
 |---|---|
 | feature values stored by the API vs offline features ({len(feats)} per check) | **{feat_bad} mismatches** of {n_checks * len(feats):,} |
-| API risk score vs trained model + calibrator on the offline features | max difference {score_diff.max():.3g} (scores are rounded to 3 decimals) |
+| API risk score vs trained model + calibrator (+ fusion) on the offline features | max difference {score_diff.max():.3g} (scores are rounded to 3 decimals) |
+{graph_rows}
 
 ## Risk bands of the checks (rows = band, columns = is_fraud)
+API score (fused when the graph score was used):
+
 | band | legit | fraud |
 |---|---|---|
-""" + "\n".join(f"| {b} | {int(bt.loc[b].get(0, 0))} | {int(bt.loc[b].get(1, 0))} |" for b in bt.index) + f"""
+""" + "\n".join(f"| {b} | {int(bt.loc[b].get(0, 0))} | {int(bt.loc[b].get(1, 0))} |" for b in bt.index) + """
 
-## Server-side latency per check (latency_ms: features from Redis, model, SHAP, fraud type, storage)
+XGBoost alone on the same checks (its own calibration and thresholds, i.e. without the graph score):
+
+| band | legit | fraud |
+|---|---|---|
+""" + "\n".join(f"| {b} | {int(xt.loc[b].get(0, 0))} | {int(xt.loc[b].get(1, 0))} |" for b in xt.index) + f"""
+
+## Server-side latency per check (latency_ms: features from Redis, model, graph score, SHAP, fraud type, storage)
 | mean | p50 | p95 | p99 | max |
 |---|---|---|---|---|
 | {lat.mean():.1f} ms | {np.percentile(lat, 50):.1f} ms | {np.percentile(lat, 95):.1f} ms | {np.percentile(lat, 99):.1f} ms | {lat.max():.1f} ms |

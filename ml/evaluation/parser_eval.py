@@ -1,7 +1,7 @@
 """
 parser_eval.py - how accurate is the SMS parser, and does the live text model see what it was trained on?
 
-  1. Hand-checked set: 50 SMS in real-world formats (bank, app, wallet, biller, scam, Hindi / Hinglish)
+  1. Hand-checked sets: tuning + holdout, and a 30-SMS blind set of new formats (sms_parser_blind.csv); 50 SMS in real-world formats (bank, app, wallet, biller, scam, Hindi / Hinglish)
      labelled by hand in data/eval/sms_parser_gold.csv. Accuracy per field + every error listed.
   2. Dataset agreement: parse_sms() on all 15,000 generated SMS vs the generator's own columns.
   3. Train/serve parity: the 10 text-model features built live from the parsed SMS
@@ -92,6 +92,12 @@ runs = {"tuning v1": check(v1, tune), "tuning v2": check(parse_sms, tune),
         "holdout v1": check(v1, hold), "holdout v2": check(parse_sms, hold)}
 acc = pd.DataFrame({"metric": list(runs["tuning v1"][0])} |
                    {k: [f"{v:.2f}" for v in r[0].values()] for k, r in runs.items()})
+blind = pd.read_csv(ROOT / "data" / "eval" / "sms_parser_blind.csv", dtype={"vpa": str})
+blind_acc, blind_err, blind_res = check(parse_sms, blind)
+blind_tab = md(pd.DataFrame({"metric": list(blind_acc), "blind v2": [f"{v:.2f}" for v in blind_acc.values()]}))
+blind_style = blind_res.groupby("style").apply(
+    lambda d: pd.Series({"n": len(d), **{f: f"{d[f].mean():.2f}" for f in FIELDS},
+                         "all five": f"{d[FIELDS].all(axis=1).mean():.2f}"}), include_groups=False).reset_index()
 res_h = runs["holdout v2"][2]
 by_style = res_h.groupby("style").apply(lambda d: pd.Series({"n": len(d), "all fields correct (v2)": f"{d[FIELDS].all(axis=1).mean():.2f}"}),
                                         include_groups=False).reset_index()
@@ -173,6 +179,22 @@ Remaining v2 errors on the holdout set:
 v1 errors on the tuning set (what the fixes were written from):
 
 {md(runs["tuning v1"][1])}
+
+## 1b. Blind set (new formats only)
+`data/eval/sms_parser_blind.csv`, {len(blind)} SMS in formats that are in neither set above: amounts in lakh
+(`Rs 2.5 lakh`, `Rs 1,25,000`), postpaid / utility / card bills, Hindi-English mixes (romanised and Devanagari) and
+collect / AutoPay requests. Labelled with the same rules before the parser was run on them; the parser was **not**
+changed afterwards (the errors below are for the parser owner).
+
+{blind_tab}
+
+By style:
+
+{md(blind_style)}
+
+Errors on the blind set ({len(blind_err)} field errors):
+
+{md(blind_err) if len(blind_err) else "No errors."}
 
 ## 2. Agreement with the generator on all {len(raw):,} dataset SMS
 {md(ds)}

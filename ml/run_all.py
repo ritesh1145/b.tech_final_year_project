@@ -8,6 +8,7 @@ Run from the repo root:
     python ml/run_all.py --skip gnn                       (skip the slow GraphSAGE step, reuse gnn_preds.csv)
     python ml/run_all.py --only precheck,check            (just some steps)
 
+Experiment H (retraining loop) uses its own data stream: UPI_CONFIG=config_v3_stream.yaml python ml/retrain.py --experiment
 The dataset and the feature files are NOT regenerated (they are fixed inputs); see ml/generate_v*.py and
 ml/features/build_features.py for those. Each step's output goes to the console and to <docs>/run_all.log.
 """
@@ -29,9 +30,12 @@ STEPS = [  # (name, script, what it writes)
     ("categorizer", "ml/categorize/train_categorizer.py", "Experiment I + cat_text / cat_full"),
     ("gnn", "ml/graph/train_graphsage.py", "Experiment C (GraphSAGE) + gnn_preds.csv"),
     ("fusion", "ml/fusion.py", "Experiment D (fusion)"),
+    ("fusion_live", "ml/fusion_live.py", "fusion_precheck / fusion_full.joblib for the API + results_live_graph"),
+    ("precision_at_k", "ml/evaluation/precision_at_k.py", "Experiment E (precision@k)"),
     ("shap", "ml/explain_global.py", "global SHAP figures"),
     ("evaluate", "ml/evaluation/evaluate.py", "figures, random vs time split, recall per type"),
-    ("shap_stability", "ml/evaluation/shap_stability.py", "Experiment E"),
+    ("shap_stability", "ml/evaluation/shap_stability.py", "SHAP stability across seeds"),
+    ("drift_ref", "ml/retrain.py --reference", "drift reference for /api/drift"),
     ("check", "ml/evaluation/precheck_check.py", "end-to-end /api/precheck check (must be 0 mismatches)"),
 ]
 
@@ -54,7 +58,7 @@ def main():
             print(f"\n=== {name}: {script}  ({what})", flush=True)
             lf.write(f"\n=== {name}: {script}\n")
             lf.flush()
-            r = subprocess.run([sys.executable, script], cwd=ROOT, env=env, stdout=lf, stderr=subprocess.STDOUT)
+            r = subprocess.run([sys.executable, *script.split()], cwd=ROOT, env=env, stdout=lf, stderr=subprocess.STDOUT)
             secs = time.time() - t0
             done.append((name, r.returncode, secs))
             print(f"    {'ok' if r.returncode == 0 else 'FAILED (exit %d)' % r.returncode} in {secs / 60:.1f} min", flush=True)
