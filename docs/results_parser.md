@@ -2,7 +2,7 @@
 
 Script: `ml/evaluation/parser_eval.py`. Parser: `backend/services/sms_parser.py` (regex).
 
-## 1. Hand-checked SMS, parser v1 (before) vs v2 (now)
+## 1. Hand-checked SMS, parser v1 (before) vs v3 (now)
 Two hand-labelled sets in formats the generator does not produce (other banks' wording, wallets, billers,
 mandates, Hindi / Hinglish, scams), labelled with the rules at the top of the script:
 
@@ -11,43 +11,40 @@ mandates, Hindi / Hinglish, scams), labelled with the rules at the top of the sc
 - **Holdout set** (`data/eval/sms_parser_holdout.csv`, 30 SMS): written after the fixes and not used to change
   the parser. Its author knew the v2 rules, so it is not fully blind; a set written by a teammate would be better.
 
-| metric | tuning v1 | tuning v2 | holdout v1 | holdout v2 |
+| metric | tuning v1 | tuning v3 | holdout v1 | holdout v3 |
 |---|---|---|---|---|
-| amount | 0.98 | 1.00 | 0.97 | 0.97 |
+| amount | 0.98 | 1.00 | 0.97 | 1.00 |
 | vpa | 0.96 | 1.00 | 1.00 | 1.00 |
-| txn_type | 0.74 | 0.96 | 0.60 | 0.73 |
-| link_or_phone | 0.90 | 1.00 | 0.93 | 0.97 |
+| txn_type | 0.74 | 0.96 | 0.60 | 0.77 |
+| link_or_phone | 0.90 | 1.00 | 0.93 | 1.00 |
 | urgent | 0.88 | 1.00 | 0.80 | 0.80 |
-| all five fields | 0.58 | 0.96 | 0.53 | 0.60 |
+| all five fields | 0.58 | 0.96 | 0.53 | 0.67 |
 | link/phone precision | 0.80 | 1.00 | 0.89 | 1.00 |
-| link/phone recall | 0.86 | 1.00 | 0.89 | 0.89 |
+| link/phone recall | 0.86 | 1.00 | 0.89 | 1.00 |
 | urgent precision | 1.00 | 1.00 | 0.75 | 0.67 |
 | urgent recall | 0.45 | 1.00 | 0.38 | 0.50 |
 
-Holdout v2 by style:
+Holdout v3 by style:
 
-| style | n | all fields correct (v2) |
+| style | n | all fields correct (v3) |
 |---|---|---|
 | app | 2 | 1.00 |
 | bank | 12 | 0.75 |
-| biller | 1 | 0.00 |
+| biller | 1 | 1.00 |
 | hinglish | 1 | 0.00 |
-| scam | 12 | 0.42 |
+| scam | 12 | 0.50 |
 | wallet | 2 | 1.00 |
 
-Remaining v2 errors on the holdout set:
+Remaining v3 errors on the holdout set:
 
 | id | field | expected | parsed | sms |
 |---|---|---|---|---|
 | H05 | txn_type | alert | unknown | Dear customer, your electricity bill payment is pending. Power cut ton |
 | H05 | urgent | 1 | 0 (score 1) | Dear customer, your electricity bill payment is pending. Power cut ton |
-| H08 | amount | 1000000.0 | 10.0 | Congrats! Your number won Rs 10 lakh in the Jio lucky draw. WhatsApp 8 |
-| H13 | txn_type | unknown | debit | Your Airtel postpaid bill Rs 799 is due on 25-10-26. Pay via Airtel Th |
 | H15 | txn_type | unknown | request | Dear Customer, UPI collect request for Rs 1,999.00 from flipkart.pay@i |
 | H15 | urgent | 0 | 1 (score 4) | Dear Customer, UPI collect request for Rs 1,999.00 from flipkart.pay@i |
 | H17 | txn_type | debit | unknown | Aapke account se Rs 1,500 debit hua hai. Agar aapne nahi kiya to turan |
 | H17 | urgent | 0 | 1 (score 3) | Aapke account se Rs 1,500 debit hua hai. Agar aapne nahi kiya to turan |
-| H18 | link_or_phone | 1 | 0 | Your SBI credit card reward points (7,450) expire tonight. Redeem now: |
 | H18 | urgent | 1 | 0 (score 1) | Your SBI credit card reward points (7,450) expire tonight. Redeem now: |
 | H21 | urgent | 1 | 0 (score 1) | Electricity Dept: your meter will be disconnected today. Contact 62990 |
 | H23 | txn_type | alert | unknown | Pay Rs 1 to test@paytm to activate your free Netflix for 1 year. Offer |
@@ -91,32 +88,33 @@ v1 errors on the tuning set (what the fixes were written from):
 ## 1b. Blind set (new formats only)
 `data/eval/sms_parser_blind.csv`, 30 SMS in formats that are in neither set above: amounts in lakh
 (`Rs 2.5 lakh`, `Rs 1,25,000`), postpaid / utility / card bills, Hindi-English mixes (romanised and Devanagari) and
-collect / AutoPay requests. Labelled with the same rules before the parser was run on them; the parser was **not**
-changed afterwards (the errors below are for the parser owner).
+collect / AutoPay requests. Labelled with the same rules before the parser was run on them (Pareekshit).
+Parser v2 was scored on it blind; **v3 (10 Dec 2026) was then written from those errors**, so the v3 column is a
+tuning score, not a blind one. A new blind set written by someone else is needed for an honest v3 number.
 
-| metric | blind v2 |
-|---|---|
-| amount | 0.80 |
-| vpa | 1.00 |
-| txn_type | 0.60 |
-| link_or_phone | 0.93 |
-| urgent | 0.83 |
-| all five fields | 0.33 |
-| link/phone precision | 1.00 |
-| link/phone recall | 0.80 |
-| urgent precision | 0.60 |
-| urgent recall | 0.50 |
+| metric | v2 (blind, before the fixes) | v3 (after; no longer blind) |
+|---|---|---|
+| amount | 0.80 | 1.00 |
+| vpa | 1.00 | 1.00 |
+| txn_type | 0.60 | 1.00 |
+| link_or_phone | 0.93 | 1.00 |
+| urgent | 0.83 | 0.93 |
+| all five fields | 0.33 | 0.93 |
+| link/phone precision | 1.00 | 1.00 |
+| link/phone recall | 0.80 | 1.00 |
+| urgent precision | 0.60 | 0.75 |
+| urgent recall | 0.50 | 1.00 |
 
-By style:
+Parser v3 vs v2 on every generated SMS - number of rows where a field changed (must be 0 for the fields the text
+model uses: amount, vpa, contains_url_or_phone, urgency_score):
 
-| style | n | amount | vpa | txn_type | link_or_phone | urgent | all five |
-|---|---|---|---|---|---|---|---|
-| collect | 6 | 1.00 | 1.00 | 0.83 | 1.00 | 0.67 | 0.50 |
-| hinglish | 8 | 0.88 | 1.00 | 0.25 | 1.00 | 0.88 | 0.25 |
-| lakh | 9 | 0.44 | 1.00 | 0.89 | 1.00 | 0.89 | 0.33 |
-| postpaid | 7 | 1.00 | 1.00 | 0.43 | 0.71 | 0.86 | 0.29 |
+| dataset | SMS | amount | vpa | txn_type | contains_url_or_phone | urgency_score |
+|---|---|---|---|---|---|---|
+| `upi_v2.csv` | 15,000 | 0 | 0 | 0 | 0 | 0 |
+| `upi_v3.csv` | 30,000 | 0 | 0 | 0 | 0 | 0 |
+| `upi_v3_stream.csv` | 45,200 | 0 | 0 | 0 | 0 | 0 |
 
-Errors on the blind set (25 field errors):
+v2 errors on the blind set before the fixes (25 field errors):
 
 | id | field | expected | parsed | sms |
 |---|---|---|---|---|
@@ -146,6 +144,22 @@ Errors on the blind set (25 field errors):
 | B27 | amount | 1250000.0 | 12.5 | Rs 12.5 lakh received in your A/c XX0091 via UPI/IMPS from acmecorp.pa |
 | B29 | txn_type | alert | unknown | Mummy: beta Rs 2000 bhej do, mera naya number 9988776655 hai, GPay kar |
 
+v3 by style:
+
+| style | n | amount | vpa | txn_type | link_or_phone | urgent | all five |
+|---|---|---|---|---|---|---|---|
+| collect | 6 | 1.00 | 1.00 | 1.00 | 1.00 | 0.83 | 0.83 |
+| hinglish | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 0.88 | 0.88 |
+| lakh | 9 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| postpaid | 7 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+Remaining v3 errors on the blind set (2 field errors):
+
+| id | field | expected | parsed | sms |
+|---|---|---|---|---|
+| B15 | urgent | 0 | 1 (score 3) | Bhai galti se aapko Rs 5000 bhej diye, please wapas kar do 9876012345@ |
+| B18 | urgent | 0 | 1 (score 3) | IRCTC has sent you a collect request of INR 1,845.50 from irctc@sbi. E |
+
 ## 2. Agreement with the generator on all 15,000 dataset SMS
 | check | rows | agreement |
 |---|---|---|
@@ -155,7 +169,7 @@ Errors on the blind set (25 field errors):
 | contains_url_or_phone | 15000 | 1.000 |
 | urgency_score (1-5) exact | 15000 | 1.000 |
 
-v1 and v2 give identical amount, UPI id, link/phone and urgency (the fields the text model uses) on
+v1 and the current parser (v3) give identical amount, UPI id, link/phone and urgency (the fields the text model uses) on
 **1.0000** of the dataset SMS, so the fixes do not change what the models were trained on. All five
 fields are identical on 0.9976; the only changes are `txn_type`
 (Phishing: unknown -> alert (36)).

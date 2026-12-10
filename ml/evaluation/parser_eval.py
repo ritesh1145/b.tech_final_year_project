@@ -56,7 +56,7 @@ def prf(y, p):
     return prec, rec, fp, fn
 
 
-# ---------------- 1. hand-checked sets, parser v1 vs v2 ----------------
+# ---------------- 1. hand-checked sets, parser v1 vs now (v3) ----------------
 FIELDS = ["amount", "vpa", "txn_type", "link_or_phone", "urgent"]
 
 
@@ -88,18 +88,36 @@ def check(parse, gold):
 v1 = importlib.import_module("sms_parser_v1").parse_sms
 tune = pd.read_csv(ROOT / "data" / "eval" / "sms_parser_gold.csv", dtype={"vpa": str})
 hold = pd.read_csv(ROOT / "data" / "eval" / "sms_parser_holdout.csv", dtype={"vpa": str})
-runs = {"tuning v1": check(v1, tune), "tuning v2": check(parse_sms, tune),
-        "holdout v1": check(v1, hold), "holdout v2": check(parse_sms, hold)}
+runs = {"tuning v1": check(v1, tune), "tuning v3": check(parse_sms, tune),
+        "holdout v1": check(v1, hold), "holdout v3": check(parse_sms, hold)}
 acc = pd.DataFrame({"metric": list(runs["tuning v1"][0])} |
                    {k: [f"{v:.2f}" for v in r[0].values()] for k, r in runs.items()})
 blind = pd.read_csv(ROOT / "data" / "eval" / "sms_parser_blind.csv", dtype={"vpa": str})
+v2 = importlib.import_module("sms_parser_v2").parse_sms        # frozen parser before the 10 Dec 2026 fixes
+blind_acc_v2, blind_err_v2, _ = check(v2, blind)
 blind_acc, blind_err, blind_res = check(parse_sms, blind)
-blind_tab = md(pd.DataFrame({"metric": list(blind_acc), "blind v2": [f"{v:.2f}" for v in blind_acc.values()]}))
+blind_tab = md(pd.DataFrame({"metric": list(blind_acc),
+                             "v2 (blind, before the fixes)": [f"{v:.2f}" for v in blind_acc_v2.values()],
+                             "v3 (after; no longer blind)": [f"{v:.2f}" for v in blind_acc.values()]}))
+
+# v3 must not change any field on the generated data (so every model sees what it was trained on)
+same_rows = []
+for name in ("upi_v2", "upi_v3", "upi_v3_stream"):
+    f = ROOT / "data" / "raw" / f"{name}.csv"
+    if not f.exists():
+        continue
+    texts = pd.read_csv(f, usecols=["sms_text"]).sms_text.fillna("")
+    a, b = [v2(t) for t in texts], [parse_sms(t) for t in texts]
+    row = {"dataset": f"`{name}.csv`", "SMS": f"{len(texts):,}"}
+    for k in ("amount", "vpa", "txn_type", "contains_url_or_phone", "urgency_score"):
+        row[k] = int(sum(getattr(x, k) != getattr(y, k) for x, y in zip(a, b)))
+    same_rows.append(row)
+same_tab = md(pd.DataFrame(same_rows))
 blind_style = blind_res.groupby("style").apply(
     lambda d: pd.Series({"n": len(d), **{f: f"{d[f].mean():.2f}" for f in FIELDS},
                          "all five": f"{d[FIELDS].all(axis=1).mean():.2f}"}), include_groups=False).reset_index()
-res_h = runs["holdout v2"][2]
-by_style = res_h.groupby("style").apply(lambda d: pd.Series({"n": len(d), "all fields correct (v2)": f"{d[FIELDS].all(axis=1).mean():.2f}"}),
+res_h = runs["holdout v3"][2]
+by_style = res_h.groupby("style").apply(lambda d: pd.Series({"n": len(d), "all fields correct (v3)": f"{d[FIELDS].all(axis=1).mean():.2f}"}),
                                         include_groups=False).reset_index()
 
 # ---------------- 2. dataset agreement ----------------
@@ -157,7 +175,7 @@ rep = f"""# SMS parser accuracy and train/serve parity
 
 Script: `ml/evaluation/parser_eval.py`. Parser: `backend/services/sms_parser.py` (regex).
 
-## 1. Hand-checked SMS, parser v1 (before) vs v2 (now)
+## 1. Hand-checked SMS, parser v1 (before) vs v3 (now)
 Two hand-labelled sets in formats the generator does not produce (other banks' wording, wallets, billers,
 mandates, Hindi / Hinglish, scams), labelled with the rules at the top of the script:
 
@@ -168,13 +186,13 @@ mandates, Hindi / Hinglish, scams), labelled with the rules at the top of the sc
 
 {md(acc)}
 
-Holdout v2 by style:
+Holdout v3 by style:
 
 {md(by_style)}
 
-Remaining v2 errors on the holdout set:
+Remaining v3 errors on the holdout set:
 
-{md(runs["holdout v2"][1]) if len(runs["holdout v2"][1]) else "No errors."}
+{md(runs["holdout v3"][1]) if len(runs["holdout v3"][1]) else "No errors."}
 
 v1 errors on the tuning set (what the fixes were written from):
 
@@ -183,23 +201,33 @@ v1 errors on the tuning set (what the fixes were written from):
 ## 1b. Blind set (new formats only)
 `data/eval/sms_parser_blind.csv`, {len(blind)} SMS in formats that are in neither set above: amounts in lakh
 (`Rs 2.5 lakh`, `Rs 1,25,000`), postpaid / utility / card bills, Hindi-English mixes (romanised and Devanagari) and
-collect / AutoPay requests. Labelled with the same rules before the parser was run on them; the parser was **not**
-changed afterwards (the errors below are for the parser owner).
+collect / AutoPay requests. Labelled with the same rules before the parser was run on them (Pareekshit).
+Parser v2 was scored on it blind; **v3 (10 Dec 2026) was then written from those errors**, so the v3 column is a
+tuning score, not a blind one. A new blind set written by someone else is needed for an honest v3 number.
 
 {blind_tab}
 
-By style:
+Parser v3 vs v2 on every generated SMS - number of rows where a field changed (must be 0 for the fields the text
+model uses: amount, vpa, contains_url_or_phone, urgency_score):
+
+{same_tab}
+
+v2 errors on the blind set before the fixes ({len(blind_err_v2)} field errors):
+
+{md(blind_err_v2) if len(blind_err_v2) else "No errors."}
+
+v3 by style:
 
 {md(blind_style)}
 
-Errors on the blind set ({len(blind_err)} field errors):
+Remaining v3 errors on the blind set ({len(blind_err)} field errors):
 
 {md(blind_err) if len(blind_err) else "No errors."}
 
 ## 2. Agreement with the generator on all {len(raw):,} dataset SMS
 {md(ds)}
 
-v1 and v2 give identical amount, UPI id, link/phone and urgency (the fields the text model uses) on
+v1 and the current parser (v3) give identical amount, UPI id, link/phone and urgency (the fields the text model uses) on
 **{same_model:.4f}** of the dataset SMS, so the fixes do not change what the models were trained on. All five
 fields are identical on {same_out:.4f}; the only changes are `txn_type`
 ({", ".join(f"{k} ({v})" for k, v in diff_type.items()) or "none"}).

@@ -1,49 +1,53 @@
 {
  "total": {
-  "requests": 10740,
-  "failures": 0,
-  "rps": 63.2839812125683,
-  "p50": 41,
-  "p95": 200,
-  "p99": 610,
-  "max": 1916.134899991448,
-  "mean": 69.69277823082886
+  "requests": 8118,
+  "failures": 12,
+  "rps": 47.713543384893036,
+  "p50": 28,
+  "p95": 97,
+  "p99": 410,
+  "max": 4858.104700004333,
+  "mean": 51.65072459980368
  },
  "by_name": {
   "/api/precheck": {
-   "requests": 8628,
-   "failures": 0,
-   "rps": 50.839310046744814,
-   "p50": 41,
-   "p95": 200,
-   "p99": 590,
-   "max": 1916.134899991448,
-   "mean": 69.91843751730181
+   "requests": 6499,
+   "failures": 10,
+   "rps": 38.19787120699924,
+   "p50": 28,
+   "p95": 99,
+   "p99": 410,
+   "max": 4831.552500007092,
+   "mean": 52.710948115267854
   },
   "/api/analyze-sms": {
-   "requests": 2112,
-   "failures": 0,
-   "rps": 12.444671165823488,
-   "p50": 39,
-   "p95": 210,
-   "p99": 610,
-   "max": 1706.4761000074213,
-   "mean": 68.77090875938545
+   "requests": 1619,
+   "failures": 2,
+   "rps": 9.515672177893794,
+   "p50": 27,
+   "p95": 82,
+   "p99": 390,
+   "max": 4858.104700004333,
+   "mean": 47.39476868442281
   }
  },
  "fail_open": {
-  "checks": 11062,
-  "over_1500ms_or_error": 17,
+  "checks": 8447,
+  "over_1500ms_or_error": 21,
   "by_name": {
    "/api/precheck": {
-    "checks": 8893,
-    "over_1500ms_or_error": 15
+    "checks": 6762,
+    "over_1500ms_or_error": 18
    },
    "/api/analyze-sms": {
-    "checks": 2169,
-    "over_1500ms_or_error": 2
+    "checks": 1685,
+    "over_1500ms_or_error": 3
    }
   }
+ },
+ "graphsage_fused": {
+  "precheck_answers": 6752,
+  "fused": 6734
  },
  "users": 100
 }

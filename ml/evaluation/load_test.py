@@ -108,6 +108,8 @@ def main():
                          "p50": round(t["p50"]), "p95": round(t["p95"]), "p99": round(t["p99"]), "max": round(t["max"]),
                          "precheck p95": round(pre.get("p95") or 0), "sms p95": round(sms.get("p95") or 0),
                          "fail-open (> 1.5 s or error)": f"{100 * fo['over_1500ms_or_error'] / max(fo['checks'], 1):.2f}%",
+                         "precheck fused": (f"{100 * s['graphsage_fused']['fused'] / max(s['graphsage_fused']['precheck_answers'], 1):.0f}%"
+                                            if "graphsage_fused" in s else "-"),
                          f"p95 < {TARGET_MS}": "yes" if t["p95"] < TARGET_MS else "no"})
             print(rows[-1], flush=True)
 
@@ -158,7 +160,9 @@ Python {platform.python_version()}. Backend: uvicorn on the same laptop, `STORAG
 
 **Workload.** Each user is one phone: it waits 1-2 s, then sends a check. 80% are `POST /api/precheck` for a real
 test-period v3 payment (known payer and payee, its amount, app and device) sent as a payment link, QR code or collect
-request; 20% are `POST /api/analyze-sms` with a test-period SMS. So 10 / 50 / 100 users offer about 7 / 33 / 67
+request, without a timestamp ("now", as the Android app sends it); 20% are `POST /api/analyze-sms` with a
+test-period SMS. The pre-payment check includes the live GraphSAGE score fused with XGBoost ("precheck fused" =
+share of answers that used it; the rest fell back to XGBoost alone). So 10 / 50 / 100 users offer about 7 / 33 / 67
 checks per second - far more than one phone user would ever send, which is the point of the test.
 
 All times in ms, measured by Locust at the client (they include HTTP and queueing). "fail-open" is the share of

@@ -173,9 +173,9 @@ Build, demo and emulator results: `docs/android_app.md`.
 ### 4.7 Explainability, parser and latency (Aditi)
 | Work | Script | Result |
 |---|---|---|
-| SMS parser accuracy | `ml/evaluation/parser_eval.py` | all fields correct on 30 unseen real-world-style SMS: 0.53 -> 0.60 (parser v2); model inputs unchanged |
-| Experiment G latency | `ml/evaluation/latency_test.py` | re-run 10 Dec 2026 on v3 (`docs/results_latency.md`): one check, stage-sum p95 9.2 ms text-only, **12.0 ms precheck**, 16.1 ms full context; one HTTP user p95 32 ms; one worker meets p95 < 200 ms at 10 checks/s (87 ms), not at 20 (244 ms). **Edge importance on: graph evidence p95 263 ms, full-context over HTTP misses the target** |
-| Locust load test | `ml/evaluation/locustfile.py`, `load_test.py` | 10 Dec 2026, v3, one worker: 10 users p95 35 ms; 50 users p95 390 ms; 100 users saturate at 32.7 checks/s, 38% would fail open; 4 workers at 100 users 63.3 checks/s, p95 200 ms (`docs/results_load.md`) |
+| SMS parser accuracy | `ml/evaluation/parser_eval.py` | all five fields correct: holdout 0.53 (v1) -> 0.60 (v2) -> 0.67 (v3); Pareekshit's blind set 0.33 (v2, blind) -> 0.93 (v3, written from those errors, so no longer blind); **v3 changes 0 fields on all 90,200 dataset SMS** (v2, v3, stream), so model inputs are unchanged (10 Dec 2026) |
+| Experiment G latency | `ml/evaluation/latency_test.py` | re-run 10 Dec 2026 on v3 **with the live GraphSAGE fusion** (`docs/results_latency.md`): one check, stage-sum p95 7.7 ms text-only, **11.1 ms precheck** (fusion 0.7 ms, 299/300 fused), 19.7 ms full context; one HTTP user p95 28 ms; one worker meets p95 < 200 ms up to 30 checks/s, four workers up to 60 (importance off). **Edge importance on: graph evidence p95 149 ms** |
+| Locust load test | `ml/evaluation/locustfile.py`, `load_test.py` | 10 Dec 2026, v3, with fusion: one worker 10 users p95 90 ms, 50 users p95 690 ms, 100 users saturate (31.6 checks/s, 48% would fail open); 4 workers 50 / 100 users p95 110 / 97 ms, fail-open <= 0.63% (`docs/results_load.md`) |
 | SHAP stability | `ml/evaluation/shap_stability.py` | SHAP exact; top-3 reasons overlap 0.85-0.87 across seeds; full model stable to +-5% amounts |
 | Dashboard | `frontend/` | Analyze (SMS / replay / precheck), Live alerts, History, Review queue, Graph view, Trends & models |
 
@@ -238,11 +238,16 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 5. **Edge importance needs torch (fixed on Aditi's laptop).** torch 2.15 (CPU) and torch_geometric 2.8.1 are in
    `requirements.txt` and installed in `venv312`; `/api/health` reports `graph_importance: true` (10 Dec 2026).
    On a laptop without torch the API still runs and only the edge importance is missing.
-6. **Edge importance is too slow for the live path on v3** (latency re-run 10 Dec 2026): graph evidence p95 263 ms
-   with importance on vs 1.7 ms off; under load it also slows the precheck requests next to it. Keep
-   `GRAPH_IMPORTANCE=0` for the demo, or compute importance only for the graph view (Pareekshit).
-7. **Parser leftovers:** "postpaid" read as a debit, "Rs 10 lakh" read as Rs 10, some urgency wording missed;
-   the holdout set was not fully blind. Parser `txn_type` decides pre/post-payment advice.
+6. **Edge importance is too slow for the live path on v3** (latency re-run 10 Dec 2026, with fusion): graph
+   evidence p95 149 ms / p99 350 ms with importance on vs 1.6 ms off; under load it also slows the precheck
+   requests next to it. Keep `GRAPH_IMPORTANCE=0` for the demo, or compute importance only for the graph view
+   (Pareekshit). Also: the live graph scorer caches only 8 days (`live_score.py`, `keep=8`), so dashboard replays
+   spread over the test period mostly fall back to XGBoost alone (65 of 100 in a test); live checks are fine.
+7. **Parser (v3, 10 Dec 2026):** lakh / crore amounts, "postpaid" read as a debit, Hinglish / Devanagari debit and
+   credit wording, bill receipts and bare website links are fixed. Still open: some urgency wording ("expire
+   tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests, and no fully blind
+   set for v3 (a new one written by Ritesh or Pareekshit would give an honest number). Parser `txn_type` decides
+   pre/post-payment advice.
 8. **Text model is amount-sensitive** (+-5% amount changes its band on 10.8% of flagged checks); v3 text-only
    PR-AUC is 0.629.
 9. **Payee reputation** is shown as a warning but is not a model feature yet.
