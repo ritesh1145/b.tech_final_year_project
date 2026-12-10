@@ -5,13 +5,13 @@
     "pre_payment": {
       "en": ["You never need your UPI PIN to receive money. Decline this request.",
              "Do not trust 'refund', 'cashback' or 'prize' requests from unknown UPI IDs."],
-      "hi": ["पैसे पाने के लिए UPI PIN की ज़रूरत कभी नहीं होती। यह अनुरोध अस्वीकार करें।",
+      "hi": ["पैसे पाने के लिए कभी भी UPI PIN डालने की ज़रूरत नहीं होती। यह अनुरोध अस्वीकार करें।",
              "अनजान UPI ID से आए 'रिफ़ंड', 'कैशबैक' या 'इनाम' वाले अनुरोधों पर भरोसा न करें।"],
       "actions": ["decline", "report_vpa"]
     },
     "post_payment": {
       "en": ["You approved a collect request. Report the request and the requester's UPI ID in your complaint."],
-      "hi": ["आपने एक कलेक्ट अनुरोध स्वीकार किया है। शिकायत में अनुरोध और भेजने वाले की UPI ID दर्ज करें।"],
+      "hi": ["आपने एक कलेक्ट अनुरोध स्वीकार किया है। शिकायत में यह अनुरोध और अनुरोध भेजने वाले की UPI ID दर्ज करें।"],
       "actions": ["call_1930", "open_bank_app", "copy_evidence"]
     }
   },
@@ -20,7 +20,7 @@
       "en": ["This 'money credited' message did not come from your bank. Check your balance in the bank app before sending anything back.",
              "Scammers send fake credit SMS and then ask you to 'return the extra amount'."],
       "hi": ["यह 'पैसे जमा हुए' संदेश आपके बैंक से नहीं आया है। कुछ भी वापस भेजने से पहले बैंक ऐप में बैलेंस देखें।",
-             "ठग नकली क्रेडिट SMS भेजकर 'ज़्यादा आई रकम लौटाने' को कहते हैं।"],
+             "ठग पैसे जमा होने का नकली SMS भेजते हैं और फिर 'ज़्यादा आई रकम लौटाने' को कहते हैं।"],
       "actions": ["check_balance", "report_sender"]
     },
     "post_payment": {
@@ -33,15 +33,15 @@
     "pre_payment": {
       "en": ["Banks never ask you to update KYC through a link or a phone call. Do not click the link or call the number.",
              "Delete the message and check your account only through the official bank app."],
-      "hi": ["बैंक कभी लिंक या फ़ोन कॉल से KYC अपडेट करने को नहीं कहते। लिंक न खोलें और नंबर पर कॉल न करें।",
-             "संदेश हटा दें और खाता केवल बैंक के आधिकारिक ऐप से जाँचें।"],
+      "hi": ["बैंक कभी भी लिंक भेजकर या फ़ोन कॉल पर KYC अपडेट करने को नहीं कहते। लिंक न खोलें और नंबर पर कॉल न करें।",
+             "संदेश हटा दें और अपना खाता केवल बैंक के आधिकारिक ऐप में जाँचें।"],
       "actions": ["do_not_click", "report_sender"]
     },
     "post_payment": {
       "en": ["If you entered details on that link, change your UPI PIN and net-banking password now.",
              "Ask your bank to block your card and UPI until the account is safe."],
       "hi": ["अगर आपने उस लिंक पर जानकारी डाली है, तो अभी UPI PIN और नेट-बैंकिंग पासवर्ड बदलें।",
-             "खाता सुरक्षित होने तक बैंक से कार्ड और UPI ब्लॉक करवाएँ।"],
+             "खाता सुरक्षित होने तक बैंक से अपना कार्ड और UPI ब्लॉक करवाएँ।"],
       "actions": ["call_1930", "change_pin", "block_card", "copy_evidence"]
     }
   },
@@ -49,20 +49,20 @@
     "pre_payment": {
       "en": ["First payment to this person. If someone called claiming to be your bank, police or a relative in trouble, hang up and call them back on a number you already know.",
              "Banks never ask you to pay money to 'verify' your account."],
-      "hi": ["इस व्यक्ति को यह पहला भुगतान है। अगर किसी ने बैंक, पुलिस या मुसीबत में फँसा रिश्तेदार बनकर कॉल किया है, तो फ़ोन काटें और पहले से पता नंबर पर ख़ुद कॉल करें।",
-             "बैंक खाता 'सत्यापित' करने के लिए कभी पैसे नहीं माँगते।"],
+      "hi": ["इस व्यक्ति को आपका यह पहला भुगतान है। अगर किसी ने बैंक, पुलिस या मुसीबत में फँसा रिश्तेदार बनकर कॉल किया है, तो फ़ोन काट दें और उन्हें ऐसे नंबर पर ख़ुद कॉल करें जो आपको पहले से पता हो।",
+             "बैंक आपका खाता 'सत्यापित' करने के लिए कभी पैसे नहीं माँगते।"],
       "actions": ["hang_up", "verify_payee", "cancel"]
     },
     "post_payment": {
       "en": ["You may have paid an impersonator. Note the caller's number and the time of the call for your complaint."],
-      "hi": ["हो सकता है आपने किसी नकली व्यक्ति को भुगतान किया हो। शिकायत के लिए कॉल करने वाले का नंबर और समय नोट करें।"],
+      "hi": ["हो सकता है आपने किसी ऐसे ठग को भुगतान किया हो जो कोई और बनकर बात कर रहा था। शिकायत के लिए कॉल करने वाले का नंबर और समय नोट करें।"],
       "actions": ["call_1930", "open_bank_app", "copy_evidence"]
     }
   },
   "C5": {
     "pre_payment": {
       "en": ["The name on this QR code does not match the shop. Ask the shopkeeper to confirm the UPI ID before paying."],
-      "hi": ["इस QR कोड पर लिखा नाम दुकान से मेल नहीं खाता। भुगतान से पहले दुकानदार से UPI ID की पुष्टि करें।"],
+      "hi": ["इस QR कोड पर लिखा नाम दुकान के नाम से मेल नहीं खाता। भुगतान से पहले दुकानदार से UPI ID की पुष्टि करें।"],
       "actions": ["verify_payee", "cancel"]
     },
     "post_payment": {
@@ -75,7 +75,7 @@
     "pre_payment": {
       "en": ["Several payments are leaving this account within minutes. If you did not make them, someone else may control your account.",
              "Uninstall any screen-sharing app (AnyDesk, TeamViewer) that a caller asked you to install."],
-      "hi": ["कुछ ही मिनटों में इस खाते से कई भुगतान हो रहे हैं। अगर ये आपने नहीं किए, तो कोई और आपका खाता चला रहा हो सकता है।",
+      "hi": ["कुछ ही मिनटों में इस खाते से कई भुगतान हो रहे हैं। अगर ये आपने नहीं किए, तो हो सकता है कोई और आपका खाता चला रहा हो।",
              "किसी कॉल करने वाले के कहने पर लगाया गया स्क्रीन-शेयरिंग ऐप (AnyDesk, TeamViewer) हटा दें।"],
       "actions": ["block_upi", "change_pin", "uninstall_app"]
     },
@@ -89,25 +89,25 @@
     "pre_payment": {
       "en": ["Small 'profits' paid back first are a common trick in investment and part-time job scams. Do not send larger amounts.",
              "No real job asks you to pay to start working."],
-      "hi": ["पहले छोटा 'मुनाफ़ा' लौटाना निवेश और पार्ट-टाइम नौकरी ठगी की आम चाल है। बड़ी रकम न भेजें।",
-             "कोई असली नौकरी काम शुरू करने के लिए पैसे नहीं माँगती।"],
+      "hi": ["पहले थोड़ा 'मुनाफ़ा' लौटाना निवेश और पार्ट-टाइम नौकरी वाली ठगी की आम चाल है। बड़ी रकम न भेजें।",
+             "कोई भी असली नौकरी काम शुरू करने के लिए पैसे नहीं माँगती।"],
       "actions": ["cancel", "report_vpa"]
     },
     "post_payment": {
       "en": ["Stop all further payments. Save the chat, the app or website name and every UTR number."],
-      "hi": ["आगे कोई भुगतान न करें। चैट, ऐप या वेबसाइट का नाम और हर UTR नंबर सहेज कर रखें।"],
+      "hi": ["आगे कोई भुगतान न करें। चैट, ऐप या वेबसाइट का नाम और हर UTR नंबर सहेजकर रखें।"],
       "actions": ["call_1930", "copy_evidence"]
     }
   },
   "C8": {
     "pre_payment": {
       "en": ["This payee received money from many different people recently and passes it on quickly, which is typical of a mule account."],
-      "hi": ["इस प्राप्तकर्ता को हाल में कई अलग लोगों से पैसे मिले हैं और वह उन्हें तुरंत आगे भेज देता है, जो मनी-म्यूल खाते का संकेत है।"],
+      "hi": ["इस प्राप्तकर्ता को हाल में कई अलग-अलग लोगों से पैसे मिले हैं और वह उन्हें तुरंत आगे भेज देता है। यह मनी-म्यूल खाते का आम संकेत है।"],
       "actions": ["cancel", "report_vpa"]
     },
     "post_payment": {
       "en": ["Report the payee's UPI ID quickly: money in mule accounts is moved on within minutes, so fast reports help freeze it."],
-      "hi": ["प्राप्तकर्ता की UPI ID की तुरंत शिकायत करें: म्यूल खाते से पैसे मिनटों में आगे भेजे जाते हैं, जल्दी शिकायत से रकम रोकी जा सकती है।"],
+      "hi": ["प्राप्तकर्ता की UPI ID की तुरंत शिकायत करें। म्यूल खाते से पैसे मिनटों में आगे भेज दिए जाते हैं, इसलिए जल्दी शिकायत करने से रकम रोकी जा सकती है।"],
       "actions": ["call_1930", "report_vpa", "copy_evidence"]
     }
   },
@@ -119,7 +119,7 @@
     },
     "post_payment": {
       "en": ["If you did not make this large payment, call your bank immediately to block further debits."],
-      "hi": ["अगर यह बड़ा भुगतान आपने नहीं किया, तो आगे की निकासी रोकने के लिए तुरंत बैंक को कॉल करें।"],
+      "hi": ["अगर यह बड़ा भुगतान आपने नहीं किया, तो खाते से और पैसे कटने से रोकने के लिए तुरंत बैंक को कॉल करें।"],
       "actions": ["call_1930", "block_upi", "copy_evidence"]
     }
   },
@@ -128,8 +128,8 @@
            "Contact your bank through its official app or helpline.",
            "Keep the UTR number, screenshots and the scammer's number."],
     "hi": ["अभी 1930 पर कॉल करें या cybercrime.gov.in पर शिकायत दर्ज करें।",
-           "बैंक से उसके आधिकारिक ऐप या हेल्पलाइन से संपर्क करें।",
-           "UTR नंबर, स्क्रीनशॉट और ठग का नंबर सहेज कर रखें।"]
+           "अपने बैंक से उसके आधिकारिक ऐप या हेल्पलाइन के ज़रिए संपर्क करें।",
+           "UTR नंबर, स्क्रीनशॉट और ठग का नंबर सहेजकर रखें।"]
   },
   "action_labels": {
     "decline": "Decline the request", "report_vpa": "Report this UPI ID", "call_1930": "Call 1930",

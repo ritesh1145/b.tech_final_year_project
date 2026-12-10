@@ -86,3 +86,44 @@ Screenshots: `docs/images/app_*.png`.
   a UPI id and an amount, so new wordings may need a new pattern in `TextScan` (`UpiLink.kt`).
 - Plain HTTP is allowed for the local demo backend (`network_security_config.xml`); a real deployment would use
   HTTPS only.
+
+## Real-phone test (open)
+Status on 10 Dec 2026: **not run yet.** The laptop used for the latency and load tests has no Android SDK, `adb`
+or Android Studio, so the APK could not be built or installed there. Fill this table on a real phone; put
+screenshots in `docs/images/phone_*.png`.
+
+Setup: backend with `..\venv312\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000` (allow it through
+Windows Firewall on private networks); phone on the same Wi-Fi; in the app's Settings set the server to
+`http://<laptop Wi-Fi IP>:8000` (`ipconfig` -> "Wireless LAN adapter Wi-Fi" -> IPv4); the home screen should say
+"Connected · data v3".
+
+Phone model / Android version: ____________________ · UPI apps installed: ____________________
+
+| # | Test | Expected | Pass / fail | Notes |
+|---|---|---|---|---|
+| 1 | Open `upi://pay?pa=deepa.1482@okicici&pn=Deepa&am=21293.43` (e.g. from a note or chat) | check screen, High, Mule network (C8), 3 reasons, advice | | |
+| 2 | Scan `docs/images/demo_qr_fraud.png` from the laptop screen | High, C8 | | |
+| 3 | Scan `docs/images/demo_qr_safe.png` | Low | | |
+| 4 | Scan a real shop QR code without an amount | asks for the amount, then checks | | |
+| 5 | Real bank SMS format: forward / receive a real debit SMS from your bank | Low or no warning | | |
+| 6 | Phishing SMS (send from a second phone): "Your SBI account will be blocked today. Update KYC at http://sbi-kyc-verify.in" | "High risk message" notification, card: Phishing / KYC (C3) | | |
+| 7 | Collect request: ask a friend to send a small collect request in GPay / PhonePe | warning notification if Medium / High; note the exact notification wording | | |
+| 8 | **Report this payee** on test 1 | dashboard / `/api/entity/deepa.1482@okicici/risk` shows one more report | | |
+| 9 | **Don't pay** on test 1 | stored as `user_action: cancelled` (History page) | | |
+| 10 | Settings -> Advice in Hindi, repeat test 2 | advice in Hindi | | |
+| 11 | Stop the backend (Ctrl+C), repeat test 1 | "Couldn't verify this payment..." within ~1.5-3 s; Pay anyway still works | | |
+| 12 | **Pay anyway** on test 3 with a real UPI app (GPay / PhonePe / Paytm) | UPI app opens with payee `jiomart@icici` and Rs 359.33 filled in; **stop before the PIN** | | |
+| 13 | Pay anyway on test 4 (typed amount) | UPI app opens; check whether the typed amount is filled in (see bug 2 below) | | |
+
+### Found by reading the code (10 Dec 2026), for Ritesh to check on the phone
+1. **Fail-open can take about 3 s, not 1.5 s.** `Api.open()` sets `connectTimeout` and `readTimeout` to 1.5 s
+   each, so a server that accepts the connection slowly and then answers slowly holds the check for up to ~3 s.
+   One overall deadline (e.g. a `Future.get(1500 ms)` around the call) would match the documented 1.5 s.
+2. **Typed amount is not passed on.** For a QR code or link without an amount, the app asks for the amount and checks
+   that amount, but **Pay anyway** forwards the original link (`l.uri`) without `am`, so the UPI app opens with an
+   empty amount and the user may pay a different amount than the one checked.
+3. **Checks use "now" and no UPI app name.** `precheck()` sends no `timestamp` and `app = null`. The v3 history
+   ends on 27 Sep 2026, so every phone check sees months since the user's last payment (known issue 4), and
+   the app features are all 0. Both shift the score away from the replayed results in the table above.
+4. To check on the phone: some UPI apps refuse payments to personal UPI ids that arrive through an external
+   `upi://` link (a security block in the UPI app, not in this app). Note which apps do this in test 12.
