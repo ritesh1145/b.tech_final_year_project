@@ -5,11 +5,20 @@ The expensive part (two SAGEConv layers over the whole graph) runs in embedding_
 few minutes. A check only reads 3 embeddings (user, payee, device) from Redis and runs the
 small head network: Linear(195 -> 64) -> ReLU -> Linear(64 -> 1).
 
-Unknown node (new payee, new user or new device): zero embedding, the same thing the model saw
-for transactions without a payee. For an unknown payee the caller should lean on the payee's
-reputation features (backend storage.entity_risk), which are passed through in the result.
+Unknown node (new payee, new user or new device): the embedding of a node of that type with no edges yet.
+That is exactly what the trained model computes for a node that has not appeared in the graph before the
+transaction's day, so a live score for a never-seen payee equals the offline score. A transaction without a
+payee gets a zero payee vector, as in training. For an unknown payee the caller should also lean on the payee's
+reputation (backend storage.entity_risk), which is passed through in the result.
+
+Two ways to use it:
+  LiveScorer   embeddings from Redis, refreshed by embedding_cache.py (a separate job)
+  GraphScorer  in-process for the API (backend/services/graph_service.py): the embeddings of the graph before
+               a day are computed once per day and cached; a check then runs only the head network (~0.3 ms).
+               Replaying a dataset transaction gives the same probability as gnn_preds.csv (graphsage.pt).
 
 Python:  s = LiveScorer(); s.score("U0042", "rahul_12@ybl", "D0042", amount=2500, ts=datetime.now())
+         g = GraphScorer(); g.prepare(ts); g.score("U0042", "rahul_12@ybl", "D0042", 2500, ts)
 Bench:   python ml/graph/live_score.py --bench [--store memory]
          -> embedding refresh time, per-check latency, and a "## Live scoring" section in results_gnn.md
 """
@@ -17,18 +26,34 @@ import argparse
 import os
 import re
 import sys
+import threading
 import time
+from collections import OrderedDict
 
 import numpy as np
 import pandas as pd
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from embedding_cache import DIM, connect, load_model, node_keys, refresh  # noqa: E402
-from train_graphsage import load  # noqa: E402
+from embedding_cache import DIM, connect, embed, load_model, node_keys, refresh  # noqa: E402
+from train_graphsage import load, snapshot  # noqa: E402
 from config import path, split_days  # noqa: E402
 
 ZERO = np.zeros(DIM, dtype="<f4")
+
+
+@torch.no_grad()
+def type_defaults(model):
+    """Embedding of a user, VPA and device node with no edges (only the node-type one-hot is set)."""
+    x = torch.zeros((3, 7))
+    x[0, 0], x[1, 1], x[2, 2] = 1, 1, 1
+    h = embed(model, x, torch.zeros((2, 0), dtype=torch.long)).numpy().astype("<f4")
+    return {"user": h[0], "vpa": h[1], "device": h[2]}
+
+
+def edge_attrs(amount, ts, has_payee):
+    """The 3 transaction attributes the head network sees (train_graphsage.day_tensors)."""
+    return np.array([np.log1p(amount) / 12, float(ts.hour < 6), float(not has_payee)], dtype="<f4")
 
 
 class LiveScorer:
@@ -36,23 +61,84 @@ class LiveScorer:
         self.db = db if db is not None else connect()
         model = model or load_model()
         self.head = model.head.eval()
+        self.default = type_defaults(model)
         self.threshold = torch.load(f"{path('out', 'models')}/graphsage.pt", weights_only=False)["threshold"]
 
-    def _emb(self, raw):
-        return (np.frombuffer(raw, dtype="<f4"), True) if raw else (ZERO, False)
+    def _emb(self, raw, kind):
+        return (np.frombuffer(raw, dtype="<f4"), True) if raw else (self.default[kind], False)
 
     @torch.no_grad()
     def score(self, user_id, payee_vpa, device_id, amount, ts, reputation=None):
         keys = [f"emb:user:{user_id}", f"emb:vpa:{payee_vpa}" if payee_vpa else "-", f"emb:device:{device_id}"]
-        (hu, ku), (hv, kv), (hd, kd) = (self._emb(r) for r in self.db.mget(keys))
+        (hu, ku), (hv, kv), (hd, kd) = (self._emb(r, k) for r, k in zip(self.db.mget(keys), ("user", "vpa", "device")))
         if not payee_vpa:
-            hv, kv = ZERO, False
-        e = np.array([np.log1p(amount) / 12, float(ts.hour < 6), float(not payee_vpa)], dtype="<f4")
+            hv, kv = np.zeros_like(hu), False
+        e = edge_attrs(amount, ts, bool(payee_vpa))
         z = torch.from_numpy(np.concatenate([hu, hv, hd, e])).unsqueeze(0)
         p = float(torch.sigmoid(self.head(z)).item())
         return {"graphsage_prob": round(p, 4), "flagged": p >= self.threshold,
                 "known": {"user": ku, "payee": kv, "device": kd},
                 "payee_reputation": reputation if not kv else None}
+
+
+class GraphScorer:
+    """In-process GraphSAGE score with the same snapshot rule as training: a check at time ts sees the graph of
+    all transactions on days before ts's day (days counted from the first transaction, as in train_graphsage).
+    A time after the data uses the whole history. Embeddings are cached per day (the last `keep` days)."""
+
+    def __init__(self, raw=None, model=None, keep=8):
+        self.df, self.n_nodes, self.sizes = load(raw) if raw else load()
+        self.model = model or load_model()
+        self.head = self.model.head.eval()
+        self.default = type_defaults(self.model)
+        df = self.df
+        self.idx = {"user": dict(zip(df.user_id, df.u)), "device": dict(zip(df.device_id, df.d)),
+                    "vpa": dict(zip(df.receiver_vpa[df.v >= 0], df.v[df.v >= 0]))}
+        if "user_vpa" in df:
+            self.idx["vpa"].update(zip(df.user_vpa, df.own))
+        self.t0 = df.timestamp.min()
+        self.n_days = int(df.day.max()) + 1
+        self.keep, self.cache, self.lock = keep, OrderedDict(), threading.Lock()
+
+    def day(self, ts):
+        """Snapshot day for a check at ts: edges from days < this day are visible."""
+        return int(min(max((pd.Timestamp(ts) - self.t0).days, 0), self.n_days))
+
+    def ready(self, ts):
+        return self.day(ts) in self.cache
+
+    def prepare(self, ts):
+        """Computes and caches the embeddings for ts's day (~0.2 s on v2, ~0.5 s on v3). Returns seconds taken."""
+        d = self.day(ts)
+        with self.lock:
+            if d in self.cache:
+                self.cache.move_to_end(d)
+                return 0.0
+        t = time.perf_counter()
+        x, ei = snapshot(self.df, self.n_nodes, self.sizes, d, getattr(self.model, "max_nb", None))
+        h = embed(self.model, x, ei).numpy().astype("<f4")
+        with self.lock:
+            self.cache[d] = h
+            while len(self.cache) > self.keep:
+                self.cache.popitem(last=False)
+        return time.perf_counter() - t
+
+    def _node(self, h, kind, key):
+        i = self.idx[kind].get(key)
+        return (h[i], True) if i is not None else (self.default[kind], False)
+
+    @torch.no_grad()
+    def score(self, user_id, payee_vpa, device_id, amount, ts):
+        """GraphSAGE fraud probability, or None if ts's day is not prepared yet (call prepare first)."""
+        h = self.cache.get(self.day(ts))
+        if h is None:
+            return None
+        hu, ku = self._node(h, "user", user_id)
+        hv, kv = self._node(h, "vpa", payee_vpa) if payee_vpa else (np.zeros(h.shape[1], dtype="<f4"), False)
+        hd, kd = self._node(h, "device", device_id)
+        z = torch.from_numpy(np.concatenate([hu, hv, hd, edge_attrs(amount, ts, bool(payee_vpa))])).unsqueeze(0)
+        return {"graphsage_prob": float(torch.sigmoid(self.head(z)).item()),
+                "known": {"user": ku, "payee": kv, "device": kd}}
 
 
 def upsert_section(md_path, title, body):

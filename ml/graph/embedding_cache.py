@@ -29,7 +29,7 @@ import torch
 import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from train_graphsage import GraphSAGEClassifier, load, snapshot  # noqa: E402
+from train_graphsage import load, load_checkpoint, snapshot  # noqa: E402
 from config import path  # noqa: E402
 
 DIM = 64
@@ -77,23 +77,25 @@ def node_keys(df, n_nodes, sizes):
 
 
 def load_model():
-    ck = torch.load(f"{path('out', 'models')}/graphsage.pt", weights_only=False)
-    model = GraphSAGEClassifier()
-    model.load_state_dict(ck["state"])
-    return model.eval()
+    model, ck = load_checkpoint()
+    model.max_nb = ck["params"]["max_nb"]
+    return model
 
 
 @torch.no_grad()
 def embed(model, x, ei):
-    """The two SAGEConv layers of the trained model (eval mode: no dropout)."""
-    return F.relu(model.c2(F.relu(model.c1(x, ei)), ei))
+    """The SAGEConv layers of the trained model (eval mode: no dropout)."""
+    h = x
+    for c in model.convs():
+        h = F.relu(c(h, ei))
+    return h
 
 
 def refresh(db, df, n_nodes, sizes, model, keys, as_of=None):
     t0 = time.perf_counter()
     past = df if as_of is None else df[df.timestamp < as_of]
     past = past.assign(day=0)                                        # every past edge is visible
-    x, ei = snapshot(past, n_nodes, sizes, 1)
+    x, ei = snapshot(past, n_nodes, sizes, 1, getattr(model, "max_nb", None))
     t1 = time.perf_counter()
     h = embed(model, x, ei).numpy().astype("<f4")
     t2 = time.perf_counter()
@@ -109,7 +111,7 @@ def refresh(db, df, n_nodes, sizes, model, keys, as_of=None):
         chunk = idx[start:start + 5000]
         pipe.mset({keys[i]: h[i].tobytes() for i in chunk})
     stamp = past.timestamp.max() if len(past) else pd.NaT
-    pipe.set("emb:dim", str(DIM))
+    pipe.set("emb:dim", str(h.shape[1]))
     pipe.execute()
     db.set("emb:version", f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}|{stamp}")
     t3 = time.perf_counter()
