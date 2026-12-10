@@ -4,7 +4,8 @@ latency_test.py - Experiment G: is a check fast enough to warn before the user p
   1. Stage breakdown (in-process, one request at a time, 300 requests per path): parse, features, XGBoost,
      SHAP, fraud type + advice, graph evidence, storage - p50 / p95 / p99 per stage for the three API paths:
      /api/analyze-sms (text-only), /api/analyze-txn (full context, GraphSAGE edge importance off and on) and
-     /api/precheck (pre-payment: Redis feature store read + write, calibrated precheck model).
+     /api/precheck (pre-payment: Redis feature store read + write, calibrated precheck model), each with the
+     live GraphSAGE score fused in (graph_service.graph_score + fuse) when it is available.
   2. End to end in-process: the same 300 requests through FastAPI's TestClient; reports the client time and the
      latency_ms the API measures itself.
   3. Load test over HTTP: starts its own uvicorn on port 8765 (STORAGE=memory, so it needs no MongoDB), with
@@ -68,21 +69,27 @@ def md(df):
 # ---------------- inputs: test-period SMS, transactions and payments ----------------
 raw = pd.read_csv(path("data", "raw"), parse_dates=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
 test = raw[split_masks(raw.timestamp)[2]]
+from datetime import datetime  # noqa: E402
 SMS = test[test.sms_text.notna()].sample(n=300, random_state=1)[["sms_text", "sender_header", "user_id"]].to_dict("records")
-TXNS = test.sample(n=300, random_state=2).txn_id.tolist()
+# Replays come from the last 7 test days: the live graph scorer caches the embeddings of only the last 8 days
+# (ml/graph/live_score.py, keep=8), so replays spread over all 30 test days would mostly fall back to XGBoost
+# alone. A live server only needs today's graph, so this measures the normal (fused) path.
+last7 = test[test.timestamp.dt.normalize() >= test.timestamp.max().normalize() - pd.Timedelta(days=6)]
+TXNS = last7.sample(n=300, random_state=2).txn_id.tolist()
+SERVICE_DAYS = test.set_index("txn_id").loc[TXNS].timestamp.dt.date.tolist()
 is_pay = test.receiver_vpa.notna() & (test.txn_type.isin(["debit", "collect"]) if "txn_type" in test else True)
 _pay = test[is_pay].sample(n=300, random_state=3)
-PAYS = []
-for r in _pay.itertuples():
+PAYS = []                                         # no timestamp: "now", as the Android app sends it (the live
+for r in _pay.itertuples():                       # graph for today is prepared at start-up)
     b = {"user_id": r.user_id, "payee_vpa": r.receiver_vpa, "amount": float(r.amount), "app": r.app,
-         "device_id": r.device_id, "timestamp": r.timestamp.isoformat()}
+         "device_id": r.device_id}
     if "channel" in test:
         b.update(channel=r.channel, user_vpa=r.user_vpa)
     PAYS.append(b)
 
 
 # ---------------- 1 + 2. stage breakdown and in-process end to end ----------------
-STAGES = ["parse", "features", "xgboost", "shap", "category+advice", "graph evidence", "storage"]
+STAGES = ["parse", "features", "xgboost", "graph score + fusion", "shap", "category+advice", "graph evidence", "storage"]
 
 
 def stage_breakdown():
@@ -95,7 +102,12 @@ def stage_breakdown():
     features.ensure_loaded(background=False)                # dataset history -> in-memory Redis
     load_s = time.perf_counter() - t0
     has_imp, imp_err = graph_service.HAS_IMPORTANCE, graph_service.IMPORTANCE_ERROR
-    times, totals = {}, {}
+    gnn_ok = graph_service.wait_ready()
+    t1 = time.perf_counter()
+    for tid in TXNS:                                       # replays are past days: prepare their graphs first, as
+        graph_service.prepare(SERVICE.raw.loc[tid].timestamp)   # the live server has today's graph ready
+    prep_s = time.perf_counter() - t1
+    times, totals, fused = {}, {}, {}
 
     def run(mode, body):
         t = {k: [] for k in STAGES}
@@ -107,11 +119,12 @@ def stage_breakdown():
             t[key].append((time.perf_counter() - s) * 1000)
             return out
 
+        used = 0
         for i in range(N):
             n0 = {k: len(v) for k, v in t.items()}
-            body(i, clock)
+            used += bool(body(i, clock))
             tot.append(sum(v[-1] for k, v in t.items() if len(v) > n0[k]))
-        times[mode], totals[mode] = t, tot
+        times[mode], totals[mode], fused[mode] = t, tot, used
 
     def text_only(i, clock):                               # as in /api/analyze-sms
         r = SMS[i % len(SMS)]
@@ -132,7 +145,11 @@ def stage_breakdown():
         X = clock("features", lambda: SERVICE.feat.loc[[tid], SERVICE.full["features"]])
         r = SERVICE.raw.loc[tid]
         p = clock("parse", parse_sms, r.sms_text)
-        clock("xgboost", lambda: SERVICE.full["model"].predict_proba(as_array(X))[0, 1])
+        px = clock("xgboost", lambda: SERVICE.full["model"].predict_proba(as_array(X))[0, 1])
+        payee = r.receiver_vpa if isinstance(r.receiver_vpa, str) else None
+        fz = clock("graph score + fusion", lambda: graph_service.fuse(
+            "full", px, graph_service.graph_score(r.user_id, payee, r.device_id, float(r.amount), r.timestamp),
+            "xgboost-full-v1"))
         clock("shap", SERVICE._shap, "full", X)
         _, factors, _, band, _ = SERVICE._explain("full", X)            # untimed
         clock("category+advice", category_service.classify, "full", SERVICE.feat.loc[[tid]], r.sms_text,
@@ -143,10 +160,11 @@ def stage_breakdown():
             storage.new_pred_id(), resp, mode="full_context", user_id=r.user_id,
             payee=r.receiver_vpa if isinstance(r.receiver_vpa, str) else None,
             features=X.iloc[0].to_dict(), sms_text=r.sms_text, txn_id=tid))
+        return fz is not None
 
     def precheck(i, clock):                                # as in /api/precheck (precheck_service.score + route)
         b = PAYS[i % len(PAYS)]
-        ts = pd.Timestamp(b["timestamp"]).to_pydatetime()
+        ts = datetime.now()
         payee, ch = b["payee_vpa"].lower(), b.get("channel", "manual")
         txn = {"txn_id": f"bench{i}", "timestamp": pd.Timestamp(ts), "user_id": b["user_id"], "receiver_vpa": payee,
                "device_id": b["device_id"], "amount": b["amount"],
@@ -157,9 +175,12 @@ def stage_breakdown():
             f = {**ps.payment_features(b["amount"], ts, payee, b["app"], ch), **live}
             return f, np.array([[f.get(c, 0.0) for c in ps.FEATURES]], dtype=np.float32)
         f, x = clock("features", feats)
-        clock("xgboost", lambda: float(ps.CAL.predict([float(ps.MODEL.predict_proba(x)[0, 1])])[0]))
+        raw_p = clock("xgboost", lambda: float(ps.MODEL.predict_proba(x)[0, 1]))
+        fz = clock("graph score + fusion", lambda: graph_service.fuse(
+            "precheck", raw_p, graph_service.graph_score(b["user_id"], payee, b["device_id"], b["amount"], ts),
+            ps.VERSION) or ps.CAL.predict([raw_p]))
         clock("shap", ps.EXPLAINER.shap_values, x)
-        _, band, factors, _, fd = ps.score(user_id=b["user_id"], payee=payee, amount=b["amount"], channel=ch,
+        _, band, factors, _, fd, _ = ps.score(user_id=b["user_id"], payee=payee, amount=b["amount"], channel=ch,
                                            app=b["app"], device_id=b["device_id"], user_vpa=b.get("user_vpa"),
                                            ts=ts, record=False, txn_id="untimed")     # untimed: reasons
         clock("category+advice", category_service.classify, "precheck", pd.DataFrame([fd]),
@@ -168,6 +189,7 @@ def stage_breakdown():
         clock("storage", lambda: storage.save_prediction(storage.new_pred_id(), resp, mode="precheck",
                                                          user_id=b["user_id"], payee=payee, features=fd,
                                                          sms_text=f"{ch} payment"))
+        return isinstance(fz, dict)
 
     graph_service.HAS_IMPORTANCE = False
     run("text_only", text_only)
@@ -183,14 +205,16 @@ def stage_breakdown():
     e2e = []
     with TestClient(main.app) as c:
         def go(label, fn):
-            cl, sv = [], []
+            cl, sv, fu = [], [], 0
             for i in range(N):
                 s = time.perf_counter()
                 r = fn(i)
                 cl.append((time.perf_counter() - s) * 1000)
                 r.raise_for_status()
                 sv.append(r.json()["latency_ms"])
+                fu += bool((r.json().get("graph_score") or {}).get("fused"))
             e2e.append({"path": label, "client p50 / p95 / p99 ms": p3(cl), "API latency_ms p50 / p95 / p99": p3(sv),
+                        "fused with GraphSAGE": f"{fu}/{N}",
                         f"p95 < {TARGET_MS}": "yes" if pct(cl, 95) < TARGET_MS else "no"})
         sms = lambda i: c.post("/api/analyze-sms", json={k: SMS[i % len(SMS)][k] for k in ("sms_text", "sender_header", "user_id")})  # noqa: E731
         txn = lambda i: c.get(f"/api/analyze-txn/{TXNS[i % len(TXNS)]}")  # noqa: E731
@@ -207,7 +231,11 @@ def stage_breakdown():
     modes = list(times)
     rows = [{"stage": k, **{m: p3(times[m][k]) for m in modes}} for k in STAGES]
     rows.append({"stage": "**sum of stages**", **{m: f"**{p3(totals[m])}**" for m in modes}})
-    return (pd.DataFrame(rows), pd.DataFrame(e2e), has_imp, imp_err, storage.info(), features.info(), load_s)
+    rows.append({"stage": "checks fused with GraphSAGE", **{m: f"{fused[m]}/{N}" if m != "text_only" else "-" for m in modes}})
+    gi = graph_service.graph_info()
+    gnn = {"ok": gnn_ok, "error": graph_service.GNN["error"], "prep_s": prep_s, "refresh": gi.get("embedding_refresh_s"),
+           "fallbacks": gi.get("fallbacks")}
+    return (pd.DataFrame(rows), pd.DataFrame(e2e), has_imp, imp_err, storage.info(), features.info(), load_s, gnn)
 
 
 # ---------------- 3. load test ----------------
@@ -284,7 +312,8 @@ async def one(c, i):
         return None
     if resp.status_code != 200:
         return None
-    return kind, (time.perf_counter() - s) * 1000, resp.json().get("latency_ms") or 0
+    j = resp.json()
+    return kind, (time.perf_counter() - s) * 1000, j.get("latency_ms") or 0, bool((j.get("graph_score") or {}).get("fused"))
 
 
 def summary(ok, n, wall=None):
@@ -298,6 +327,7 @@ def summary(ok, n, wall=None):
                 "p95 sms ms": f"{pct(by['sms'], 95):.0f}", "p95 txn ms": f"{pct(by['txn'], 95):.0f}",
                 "server p95 ms": f"{pct([o[2] for o in ok], 95):.0f}",
                 "> 1.5 s": f"{100 * np.mean(np.array(allv) > FAIL_OPEN_MS):.1f}%" if allv else "-",
+                "fused": f"{100 * np.mean([o[3] for o in ok if o[0] != 'sms']):.0f}%" if ok else "-",
                 f"p95 < {TARGET_MS}": "yes" if pct(allv, 95) < TARGET_MS else "no"})
     return out
 
@@ -339,6 +369,22 @@ async def closed_loop(users, seconds):
     return {"users": users, **summary([o for o in res if o], done, wall)}
 
 
+async def warm_replays(workers):
+    """Replays are past days, whose GraphSAGE embeddings a worker prepares in the background on first use (the
+    check meanwhile falls back to XGBoost). Send every replayed transaction a few times, so each worker has its
+    days ready before the measurement - as a live server has today's graph ready."""
+    import httpx
+    failed, t0 = 0, time.perf_counter()
+    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{PORT}", timeout=180) as c:
+        for _ in range(2 * workers):
+            for i in range(0, len(TXNS), 8):
+                out = await asyncio.gather(*(c.get(f"/api/analyze-txn/{t}") for t in TXNS[i:i + 8]),
+                                           return_exceptions=True)
+                failed += sum(isinstance(o, Exception) or o.status_code != 200 for o in out)
+            await asyncio.sleep(3)
+    print(f"warm-up ({workers} workers): {time.perf_counter() - t0:.0f} s, {failed} failed requests", flush=True)
+
+
 def load_tests(importance_options):
     rows, open_rows = [], []
     for imp in importance_options:
@@ -346,6 +392,7 @@ def load_tests(importance_options):
             proc = start_server(w, imp)
             tag = {"importance": "on" if imp else "off", "workers": w}
             try:
+                asyncio.run(warm_replays(w))          # prepare the replayed days' graphs in every worker
                 asyncio.run(closed_loop(4, 3))              # warm-up
                 for u in USERS:
                     rows.append({**tag, **asyncio.run(closed_loop(u, SECONDS))})
@@ -359,7 +406,7 @@ def load_tests(importance_options):
 
 
 if __name__ == "__main__":
-    stages, e2e, has_imp, imp_err, store, fstore, load_s = stage_breakdown()
+    stages, e2e, has_imp, imp_err, store, fstore, load_s, gnn = stage_breakdown()
     print(md(stages), "\n\n", md(e2e), flush=True)
     lt, ol = load_tests([True, False] if has_imp else [False])
     import shap, xgboost  # noqa: E401
@@ -379,24 +426,31 @@ Storage: {store.get("backend", store)}; feature store: {fstore.get("backend")} (
 loaded in {load_s:.1f} s). Neither real MongoDB nor real Redis was available on this machine (no Docker); a real server
 adds one network round trip per feature read, feature write and storage write.
 GraphSAGE edge importance: {"available, measured on and off" if has_imp else f"not available ({imp_err})"}.
+Live GraphSAGE score (fused into precheck and analyze-txn): {"on" if gnn["ok"] else f"off ({gnn['error']})"}; preparing the
+graph embeddings of the {len(set(SERVICE_DAYS))} replayed days (the last 7 test days, see the script) took {gnn["prep_s"]:.1f} s once (per day:
+{", ".join(str(x) for x in (gnn["refresh"] or [])[:5])} s ...). Pre-payment checks are sent without a timestamp, i.e.
+"now", as the Android app sends them; today's graph is prepared at start-up, so they never wait for it.
 
 All times in ms, written as **p50 / p95 / p99**.
 
 ## 1. Where the time goes (in-process, one request at a time, {N} requests per path)
 Precheck "features" = Redis feature-store read before the payment and write after it, plus the payment features;
-precheck "xgboost" includes the isotonic calibration. Full-context "features" is a lookup in the offline feature
+"graph score + fusion" = live GraphSAGE score + weighted fusion + calibration (precheck: XGBoost calibration
+when the check falls back to XGBoost alone). Full-context "features" is a lookup in the offline feature
 table (a replayed test transaction), so only the precheck path shows the cost of live features.
 
 {md(stages)}
 
 ## 2. End to end through the API (in-process TestClient, no network, {N} requests per path)
 "client" includes FastAPI routing and JSON encoding; "API latency_ms" is the time the route measures itself.
+"fused" = checks whose answer used the GraphSAGE score (the rest fell back to XGBoost alone).
 
 {md(e2e)}
 
 ## 3. Load test over HTTP ({SECONDS} s per level; a third each of analyze-sms, analyze-txn, precheck)
 Client-side latency (includes HTTP and waiting in the queue). "server p95" is the `latency_ms` the API reports,
-which does not include queueing. "> 1.5 s" is the share of checks the Android app would give up on (fail open).
+which does not include queueing. "fused" = share of precheck and txn answers that used the GraphSAGE
+score. "> 1.5 s" is the share of checks the Android app would give up on (fail open).
 The load generator runs on the same {os.cpu_count()}-CPU machine as the server and takes CPU from it, so these
 numbers are pessimistic. Each uvicorn worker keeps its own in-memory feature store.
 
@@ -410,6 +464,8 @@ normal use. A realistic Locust test with think time is in `docs/results_load.md`
 {md(lt)}
 
 ## 4. Earlier runs on the same machine
+- **10 Dec 2026, before the live GraphSAGE fusion was merged:** stage-sum p95 9.2 / 12.0 / 16.1 ms (text /
+  precheck / full context); graph evidence with edge importance p95 263 ms; one HTTP user p95 32 ms.
 - **27 Oct 2026 (v2, before indexed graph evidence and before /api/precheck):** stage sum p95 14.7 ms text-only,
   36.7 ms full context; graph evidence ~15 ms; one user over HTTP p95 39 ms.
 - **Before the array fix (27 Oct 2026, `--quick`, 1 worker):** the models were called with a 1-row pandas

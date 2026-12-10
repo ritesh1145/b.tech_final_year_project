@@ -3,7 +3,8 @@ locustfile.py - load test of the pre-payment check with Locust (guide, Phase 10:
 
 Each simulated phone user, with a pause of 1-2 s between checks:
   - 80%: POST /api/precheck for a real test-period payment of the v3 data (known payer, payee, amount, app,
-         device), sent as a payment link, a QR code or a collect request (the channel the app would use);
+         device), sent as a payment link, a QR code or a collect request, without a timestamp ("now"), as the
+         Android app sends it;
   - 20%: POST /api/analyze-sms with a test-period SMS (what the app does when a bank SMS arrives).
 A response that is not 200 counts as a failure. Every response time is also checked against the Android app's
 1.5 s fail-open timeout. When the test stops, a JSON summary is written to $LOAD_SUMMARY (if set).
@@ -44,12 +45,12 @@ def _load():
             ch = r.get("channel") if r.get("channel") in CHANNELS else None
             pays.append({"user_id": r["user_id"], "payee_vpa": r["receiver_vpa"], "amount": float(r["amount"]),
                          "app": r["app"], "device_id": r["device_id"], "user_vpa": r.get("user_vpa") or None,
-                         "timestamp": r["timestamp"].replace(" ", "T"), "channel": ch})
+                         "channel": ch})
     return pays, sms
 
 
 PAYS, SMS = _load()
-SLOW = {"n": 0, "slow": 0, "by_name": {}}
+SLOW = {"n": 0, "slow": 0, "by_name": {}, "precheck_ok": 0, "fused": 0}
 
 
 @events.request.add_listener
@@ -75,6 +76,7 @@ def _summary(environment, **_):
     res = {"total": entry(st.total), "by_name": {k[0]: entry(v) for k, v in st.entries.items()},
            "fail_open": {"checks": SLOW["n"], "over_1500ms_or_error": SLOW["slow"],
                          "by_name": {k: {"checks": v[0], "over_1500ms_or_error": v[1]} for k, v in SLOW["by_name"].items()}},
+           "graphsage_fused": {"precheck_answers": SLOW["precheck_ok"], "fused": SLOW["fused"]},
            "users": environment.parsed_options.num_users if environment.parsed_options else None}
     Path(out).write_text(json.dumps(res, indent=1), encoding="utf-8")
 
@@ -89,6 +91,9 @@ class PhoneUser(HttpUser):
         with self.client.post("/api/precheck", json=p, name="/api/precheck", catch_response=True) as r:
             if r.status_code != 200:
                 r.failure(f"HTTP {r.status_code}")
+            else:
+                SLOW["precheck_ok"] += 1
+                SLOW["fused"] += bool((r.json().get("graph_score") or {}).get("fused"))
 
     @task(2)
     def sms(self):
