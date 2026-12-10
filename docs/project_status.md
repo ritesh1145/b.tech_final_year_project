@@ -1,4 +1,4 @@
-# Project status - full review (1 November 2026, week 9 of ~24)
+# Project status - full review (10 December 2026, week 14 of ~24; first written 1 November 2026)
 
 **Explainable Temporal-Graph-Based UPI Fraud Detection with Real-Time Pre-Payment Risk Advisory**
 Team: Ritesh Singh, Aditi Yadav, Pareekshit Singh. B.Tech final-year project.
@@ -36,21 +36,21 @@ optimistic; the step-by-step gains are the claim.
 
 | Phase | Status | What exists | What is missing |
 |---|---|---|---|
-| 0. Setup | Done | repo, requirements (incl. torch, pyyaml, redis), `docker-compose.yml`, **`config.yaml` / `config_v3.yaml`** | - |
-| 1. Synthetic dataset | **Done (v3)** | v2: 15k txns / 90 days; **v3: 30k txns, 1,000 users, 180 days, 2% label noise, all 9 fraud types**; passes the "too easy" test | team decision: v2 or v3 for the demo and paper |
-| 2. Baselines | Done | 4 models, time split, 3 seeds, on v2 and v3; parser accuracy | hyper-parameter tuning |
+| 0. Setup | Done | repo, requirements (incl. torch, pyyaml, redis), `docker-compose.yml`, **`config.yaml` / `config_v3.yaml`**, `ml/run_all.py` (whole pipeline in one command) | - |
+| 1. Synthetic dataset | **Done (v3)** | v2: 15k txns / 90 days; **v3: 30k txns, 1,000 users, 180 days, 2% label noise, all 9 fraud types**; passes the "too easy" test; **v3 is the demo and paper dataset (backend default)**; extra test set `data/eval/seed_2500.csv` | - |
+| 2. Baselines | **Done** | 4 models, time split, **5 seeds (42-46)**, on v2 and v3; parser accuracy; **XGBoost settings tuned on the validation days** (`ml/tune_xgb.py`, `docs/v3/results_tuning.md`) | - |
 | 3. Features + Redis | **Done** | 36 leakage-free features; **live Redis feature store, parity test 0 mismatches (v2 and v3)** | test on a real Redis server (only fakeredis so far) |
 | 4. XGBoost + SHAP + API | **Done** | text-only, full-context and **pre-payment (`/api/precheck`)** modes; SHAP stability | - |
 | 5. Fraud types + advice | Done | rules -> classifier -> SHAP fallback for C1-C9; playbook EN/HI; Experiment I on v2 and v3 | - |
 | 6. Storage + feedback | Built | MongoDB storage, feedback, payee reports, reputation, hashing, 7-day SMS TTL; in-memory fallback | **never run against a real MongoDB** |
-| 7. Dashboard + Android | Web done | 6 dashboard pages + pre-payment check form | **Android app not started** |
+| 7. Dashboard + Android | **Built** | 6 dashboard pages + pre-payment check form; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open | tested on the emulator only; real-phone test pending |
 | 8. GraphSAGE + fusion | Mostly | GraphSAGE, fusion, **indexed evidence (~30x faster), edge importance, embedding cache, live score, Experiment F** | live GraphSAGE score not yet fused into the API |
 | 9. Retraining loop | Not started | stored checks + labels exist to build on | `ml/retrain.py`, shadow mode, drift monitoring |
-| 10. Experiments + paper | Partly | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs | E, H, final seeds, Locust test, the paper |
+| 10. Experiments + paper | Partly | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
 
-**Summary.** All the pieces of a live pre-payment check now exist and are connected: payment details ->
-Redis feature store -> precheck model -> SHAP -> fraud type and advice -> storage. What remains is the phone app,
-the retraining loop, fusing the live GraphSAGE score, real MongoDB/Redis runs, and the paper.
+**Summary.** All the pieces of a live pre-payment check now exist and are connected: phone app or dashboard ->
+payment details -> Redis feature store -> precheck model -> SHAP -> fraud type and advice -> storage. What remains
+is the real-phone test, the retraining loop, fusing the live GraphSAGE score, real MongoDB/Redis runs, and the paper.
 
 ---
 
@@ -74,8 +74,10 @@ input -> features (parser / Redis feature store / features.csv)
       -> /ws/alerts               -> Medium+ checks pushed to the live alerts page
 ```
 
-`config.yaml` (v2, default) or `config_v3.yaml` (set `UPI_CONFIG=config_v3.yaml`) decides which dataset,
-models and output folders every script and the backend use.
+`config.yaml` (v2) or `config_v3.yaml` (v3) decides which dataset, models and output folders every script and the
+backend use. **The backend defaults to `config_v3.yaml`** (`backend/main.py`); the ml scripts still default to
+`config.yaml`, so set `UPI_CONFIG=config_v3.yaml` for v3 runs. The configs also hold the tuned XGBoost settings
+(`xgb:`) and the risk-band rule (`risk:`).
 
 ---
 
@@ -95,32 +97,37 @@ models and output folders every script and the backend use.
 C = graph (8; v3 adds `g_vpa_out_txn_24h`). Offline: `ml/features/build_features.py`, `ml/graph/graph_features.py`.
 Live: `ml/features/live_features.py` keeps the B and C features as running state in Redis (keys `feat:*`).
 
-### 4.3 Main results (test period, mean of 3 seeds)
+### 4.3 Main results (test period, mean of 5 seeds, tuned XGBoost; re-run by Ritesh, 10 Dec 2026)
+Sources: `docs/results.md`, `docs/results_fusion.md`, `docs/results_precheck.md` (v2) and the same files in
+`docs/v3/`. The earlier 3-seed, untuned numbers (in the INDIACom draft) were slightly lower on v3.
+
 | Model | v2 PR-AUC | v3 PR-AUC | v3 F1 |
 |---|---|---|---|
 | LogReg A+B+C | 0.956 | 0.671 | 0.653 |
-| Random Forest A+B+C | 0.988 | 0.745 | 0.767 |
-| **XGBoost A+B+C (full-context mode)** | **0.993** | **0.736** | 0.760 |
-| LightGBM A+B+C | 0.994 | 0.737 | 0.758 |
-| XGBoost A (SMS only) | 0.929 | 0.629 | 0.630 |
-| XGBoost A+B (+ history) | 0.975 | 0.693 | 0.700 |
-| GraphSAGE (graph + amount/time) | 0.876 | 0.684 | 0.691 |
-| XGBoost A+B+C + GraphSAGE fusion | 0.993 | **0.754** | **0.780** |
-| **Precheck model (before the SMS exists)** | **0.971** | **0.696** | - |
+| Random Forest A+B+C | 0.988 | 0.744 | 0.766 |
+| **XGBoost A+B+C (full-context mode)** | **0.993** | **0.753** | 0.759 |
+| LightGBM A+B+C | 0.994 | 0.738 | 0.759 |
+| XGBoost A (SMS only) | 0.928 | 0.636 | 0.629 |
+| XGBoost A+B (+ history) | 0.975 | 0.702 | 0.696 |
+| GraphSAGE (graph + amount/time) | 0.873 | 0.688 | 0.690 |
+| XGBoost A+B+C + GraphSAGE fusion | 0.993 (w = 1.00) | **0.763** (w = 0.80) | **0.777** |
+| **Precheck model (before the SMS exists)** | **0.973** | **0.713** | 0.712 (at High) |
 
-- **Main claim (ablation):** history adds +0.046 (v2) / +0.064 (v3) PR-AUC over SMS-only, graph features another
-  +0.018 / +0.043. On v3 GraphSAGE fusion adds +0.018 on top of the hand-made graph features (on v2 it added nothing).
-- **v3 drop is mostly label noise:** scored against the true labels, XGBoost A+B+C has PR-AUC 0.936 on v3.
-- **Checking before paying costs little:** precheck vs full model on the same payments 0.971 vs 0.992 (v2),
-  0.696 vs 0.720 (v3).
+- **Main claim (ablation):** history adds +0.047 (v2) / +0.066 (v3) PR-AUC over SMS-only, graph features another
+  +0.018 / +0.051. On v3 GraphSAGE fusion adds +0.010 on top of the hand-made graph features (on v2 validation picks
+  w = 1.00, i.e. it adds nothing).
+- **v3 drop is mostly label noise:** scored against the true labels, the 3-seed XGBoost A+B+C had PR-AUC 0.936 on
+  v3 (`docs/results_v3.md`; not re-run with the tuned settings).
+- **Checking before paying costs little:** precheck vs full model on the same payments 0.973 vs 0.992 (v2),
+  0.713 vs 0.738 (v3).
 - Robustness (v2): removing sender headers, easy text cues or all SMS features costs <= 0.002 PR-AUC.
 
 ### 4.4 Fraud type and advice (Experiment I, macro-F1)
 | Mode | v2 | v3 |
 |---|---|---|
-| Text-only, combined (rules > model > SHAP) | 0.711 | 0.621 |
-| Full context, combined | 0.977 | 0.928 |
-| Precheck classifier (model alone) | 0.766 | - |
+| Text-only, combined (rules > model > SHAP) | 0.711 | 0.612 |
+| Full context, combined | 0.977 | 0.938 |
+| Precheck classifier (model alone) | 0.766 | 0.920 |
 
 Advice before and after payment in English and Hindi (`backend/playbooks/playbook_v1.json`); after payment the
 recovery steps come first (1930, cybercrime.gov.in, bank).
@@ -137,17 +144,38 @@ recovery steps come first (1930, cybercrime.gov.in, bank).
 | Piece | File | Result |
 |---|---|---|
 | Live feature store | `ml/features/live_features.py`, `backend/services/features.py` | parity 0 mismatches of 210,000 (v2) / 450,000 (v3) values; read 0.5 ms, write 0.7 ms (fakeredis) |
-| Precheck model | `ml/train_precheck_model.py`, `ml/models/xgb_precheck.joblib` | 26 features, isotonic calibration, Medium/High thresholds from validation |
+| Precheck model | `ml/train_precheck_model.py`, `ml/models/xgb_precheck.joblib` | 26 features (31 on v3), isotonic calibration, Medium/High thresholds from validation by `ml/risk.py` (config `risk:`): High = precision 0.8; Medium = recall 0.9 **capped by a 10% alert budget** (v3: 10.7% of test payments Medium+, recall 0.720; without the cap 76%) |
 | `POST /api/precheck` | `backend/services/precheck_service.py` | end-to-end over every test payment: 0 feature mismatches, identical scores, server p95 7 ms (v2) / 12 ms (v3) |
 
 At startup the API loads the dataset history into the feature store in the background (~10 s); until then
 precheck answers 503. Docs: `docs/feature_store.md`, `docs/precheck.md`, `docs/results_precheck*.md`.
 
+### 4.6a Extra test set: seed_2500 (Ritesh)
+`ml/convert_seed.py` turns the 2,500 old v1 seed records (other generator, other templates, banks and amounts;
+never used for training or thresholds) into SMS; `ml/evaluation/seed_eval.py` sends every one through
+`POST /api/analyze-sms`. Report: `docs/results_seed2500.md` (v2) and `docs/v3/results_seed2500.md`.
+
+| Text model | PR-AUC | Recall (Medium+) | False alarms on legit SMS (Medium+) |
+|---|---|---|---|
+| v2 | 0.800 | 0.897 | 47.1% |
+| v3 (demo model) | 0.654 | 0.655 | **75.4%** |
+
+**Limitation:** the text-only model does not generalise to SMS written differently from its training data. It
+flags three in four legitimate messages of the other generator; "High-Value Unauthorized Drain" is almost never
+flagged (8.9% Medium+). Keep this in the paper's limitations.
+
+### 4.6b Android app (Ritesh)
+Kotlin app in `android/` (package `com.payshield.app`, Android 7.0+): checks `upi://pay` links and UPI QR codes
+before the PIN, warns about collect-request notifications and bank/UPI SMS, shows level, fraud type, three reasons
+and advice (English / Hindi), sends cancelled / paid anyway / reported back, and **fails open** after 1.5 s.
+Build, demo and emulator results: `docs/android_app.md`.
+
 ### 4.7 Explainability, parser and latency (Aditi)
 | Work | Script | Result |
 |---|---|---|
 | SMS parser accuracy | `ml/evaluation/parser_eval.py` | all fields correct on 30 unseen real-world-style SMS: 0.53 -> 0.60 (parser v2); model inputs unchanged |
-| Experiment G latency | `ml/evaluation/latency_test.py` | single check p95 117 -> 39 ms (27 Oct; graph evidence and precheck are faster since, re-run pending) |
+| Experiment G latency | `ml/evaluation/latency_test.py` | re-run 10 Dec 2026 on v3 (`docs/results_latency.md`): one check, stage-sum p95 9.2 ms text-only, **12.0 ms precheck**, 16.1 ms full context; one HTTP user p95 32 ms; one worker meets p95 < 200 ms at 10 checks/s (87 ms), not at 20 (244 ms). **Edge importance on: graph evidence p95 263 ms, full-context over HTTP misses the target** |
+| Locust load test | `ml/evaluation/locustfile.py`, `load_test.py` | 10 Dec 2026, v3, one worker: 10 users p95 35 ms; 50 users p95 390 ms; 100 users saturate at 32.7 checks/s, 38% would fail open; 4 workers at 100 users 63.3 checks/s, p95 200 ms (`docs/results_load.md`) |
 | SHAP stability | `ml/evaluation/shap_stability.py` | SHAP exact; top-3 reasons overlap 0.85-0.87 across seeds; full model stable to +-5% amounts |
 | Dashboard | `frontend/` | Analyze (SMS / replay / precheck), Live alerts, History, Review queue, Graph view, Trends & models |
 
@@ -172,16 +200,19 @@ precheck answers 503. Docs: `docs/feature_store.md`, `docs/precheck.md`, `docs/r
 backend/            FastAPI app: main.py, schemas.py, services/ (ml_service, precheck_service, features,
                     sms_parser, category_service, graph_service, storage, results_service, scoring), playbooks/
 frontend/           React + Vite dashboard (src/pages, src/components, src/services/api.js)
+android/            Kotlin phone app (docs/android_app.md)
 ml/                 config.py, generate_v2.py, generate_v3.py, train_baselines.py, train_text_model.py,
-                    train_precheck_model.py, fusion.py, explain_global.py
+                    train_precheck_model.py, fusion.py, explain_global.py, risk.py, tune_xgb.py, run_all.py,
+                    convert_seed.py
 ml/features/        build_features.py (offline), live_features.py (Redis feature store)
 ml/graph/           graph_features, train_graphsage, evidence, edge_importance, embedding_cache, live_score, experiment_f
 ml/categorize/      taxonomy, rules, categorizer, train_categorizer
-ml/evaluation/      evaluate, parser_eval, latency_test, shap_stability, feature_parity, evidence_parity, precheck_check
+ml/evaluation/      evaluate, parser_eval, latency_test, locustfile, load_test, shap_stability, feature_parity, evidence_parity,
+                    precheck_check, seed_eval
 ml/models/          v2 models; ml/models/v3/ for v3
 data/raw/           upi_v2.csv, upi_v3.csv (+ upi_v3_noise_ids.csv)
 data/processed/     v2 features; data/processed/v3/ for v3
-data/eval/          hand-labelled SMS for the parser
+data/eval/          hand-labelled SMS for the parser; seed_2500.csv (extra test set)
 docs/               results_*.md (v2), docs/v3/ (v3), design docs, images
 config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v3
 ```
@@ -199,11 +230,17 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 ## 7. Known issues and limitations
 1. **Live GraphSAGE score is not fused into `/api/precheck` or `/api/analyze-txn`** (`live_score.py` works on its own).
 2. **MongoDB and Redis never tested on real servers** (in-memory mongomock / fakeredis only; Docker not installed on Aditi's laptop).
-3. **Precheck Medium band on v3** covers ~70% of payments (guide rule: Medium = recall >= 0.9); needs an alert budget.
+3. **Precheck Medium band on v3 (fixed).** The guide rule alone (Medium = recall >= 0.9) flagged ~76% of v3 test
+   payments; a 10% alert budget (`ml/risk.py`, config `risk.alert_budget`) now caps it: 10.7% Medium+, recall 0.720.
+   The cost is lower recall at Medium; both versions are reported in `docs/v3/results_precheck.md`.
 4. **Demo dates:** the data ends 29 Jun 2026 (v2) / 27 Sep 2026 (v3); a check made "now" sees a long gap since the
    user's last payment. Use `timestamp` in `/api/precheck` to replay inside the data period.
-5. **Edge importance needs torch**, which is not installed on every laptop (`/api/health` -> `graph_importance_error`).
-6. **Latency report is from 27 Oct**; it predates the indexed graph evidence and `/api/precheck`. Re-run pending.
+5. **Edge importance needs torch (fixed on Aditi's laptop).** torch 2.15 (CPU) and torch_geometric 2.8.1 are in
+   `requirements.txt` and installed in `venv312`; `/api/health` reports `graph_importance: true` (10 Dec 2026).
+   On a laptop without torch the API still runs and only the edge importance is missing.
+6. **Edge importance is too slow for the live path on v3** (latency re-run 10 Dec 2026): graph evidence p95 263 ms
+   with importance on vs 1.7 ms off; under load it also slows the precheck requests next to it. Keep
+   `GRAPH_IMPORTANCE=0` for the demo, or compute importance only for the graph view (Pareekshit).
 7. **Parser leftovers:** "postpaid" read as a debit, "Rs 10 lakh" read as Rs 10, some urgency wording missed;
    the holdout set was not fully blind. Parser `txn_type` decides pre/post-payment advice.
 8. **Text model is amount-sensitive** (+-5% amount changes its band on 10.8% of flagged checks); v3 text-only
@@ -223,5 +260,5 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 | 17-19 | Android app: `upi://` links, QR scan, collect-request warning, calls `/api/precheck`, fails open | final re-runs of all experiments with 3-5 seeds on v3 | graph sections of the paper; demo graphs |
 | 20-24 | paper (system, latency, explainability) | paper (data, models, results), merges all sections | paper (graph, GNN) |
 
-**Decisions the team still owes:** v2 or v3 for the demo and paper (v3 recommended), and the Android approach
-(Kotlin or React Native / Expo).
+**Decisions taken:** v3 is the demo and paper dataset (backend default); the Android app is native Kotlin.
+**Still open:** whether the paper reports the 5-seed tuned numbers (section 4.3) or the earlier 3-seed ones.

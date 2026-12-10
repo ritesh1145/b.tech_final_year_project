@@ -1,0 +1,49 @@
+{
+ "total": {
+  "requests": 5566,
+  "failures": 0,
+  "rps": 32.72510525667314,
+  "p50": 980,
+  "p95": 5200,
+  "p99": 8000,
+  "max": 11476.294099993538,
+  "mean": 1516.7644769672534
+ },
+ "by_name": {
+  "/api/precheck": {
+   "requests": 4473,
+   "failures": 0,
+   "rps": 26.298849409468012,
+   "p50": 1400,
+   "p95": 5600,
+   "p99": 8400,
+   "max": 11476.294099993538,
+   "mean": 1705.071717080231
+  },
+  "/api/analyze-sms": {
+   "requests": 1093,
+   "failures": 0,
+   "rps": 6.4262558472051285,
+   "p50": 240,
+   "p95": 3400,
+   "p99": 5000,
+   "max": 6357.091800004127,
+   "mean": 746.134755992567
+  }
+ },
+ "fail_open": {
+  "checks": 5905,
+  "over_1500ms_or_error": 2261,
+  "by_name": {
+   "/api/precheck": {
+    "checks": 4726,
+    "over_1500ms_or_error": 2078
+   },
+   "/api/analyze-sms": {
+    "checks": 1179,
+    "over_1500ms_or_error": 183
+   }
+  }
+ },
+ "users": 100
+}
