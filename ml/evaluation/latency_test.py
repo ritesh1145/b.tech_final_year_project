@@ -36,6 +36,7 @@ TARGET_MS = 200
 
 os.environ["STORAGE"] = "memory"
 os.environ.setdefault("HASH_SALT", "latency-test-salt")
+os.environ.setdefault("UPI_CONFIG", "config.yaml")   # scripts default to v2; the backend alone defaults to v3
 sys.path.insert(0, str(BACKEND))
 
 

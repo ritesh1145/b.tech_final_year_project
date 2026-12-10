@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/tagline" android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:layout_marginBottom="12dp"
+            android:text="@string/connecting" android:textSize="13sp" />
+
+        <!-- check a payment -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp" app:cardCornerRadius="12dp" app:contentPadding="14dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView style="@style/Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sec_pay" />
+                <EditText
+                    android:id="@+id/payee"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/hint_payee" android:importantForAutofill="no"
+                    android:inputType="textEmailAddress" />
+                <EditText
+                    android:id="@+id/amount"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/hint_amount" android:importantForAutofill="no"
+                    android:inputType="numberDecimal" />
+                <LinearLayout
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:orientation="horizontal">
+                    <Button
+                        android:id="@+id/btnCheck"
+                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:layout_marginEnd="6dp" android:text="@string/check_payment" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnScan"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:layout_marginStart="6dp" android:text="@string/scan_qr" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- check an SMS -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp" app:cardCornerRadius="12dp" app:contentPadding="14dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView style="@style/Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sec_sms" />
+                <EditText
+                    android:id="@+id/smsText"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="top" android:hint="@string/hint_sms" android:importantForAutofill="no"
+                    android:inputType="textMultiLine" android:minLines="3" />
+                <Button
+                    android:id="@+id/btnSms"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="@string/check_sms" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- background protection -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp" app:cardCornerRadius="12dp" app:contentPadding="14dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView style="@style/Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sec_protect" />
+                <TextView
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/protect_help" android:textSize="13sp" />
+                <TextView
+                    android:id="@+id/protectionStatus"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:textSize="13sp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSmsPerm" style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/allow_sms" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnNotifAccess" style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/allow_listener" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnNotifPerm" style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/allow_notif" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- settings -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:cardCornerRadius="12dp" app:contentPadding="14dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView style="@style/Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sec_settings" />
+                <EditText
+                    android:id="@+id/server"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/hint_server" android:importantForAutofill="no" android:inputType="textUri" />
+                <EditText
+                    android:id="@+id/user"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/hint_user" android:importantForAutofill="no" android:inputType="text" />
+                <EditText
+                    android:id="@+id/device"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/hint_device" android:importantForAutofill="no" android:inputType="text" />
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/hindi"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:text="@string/hindi" />
+                <Button
+                    android:id="@+id/btnSave"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="@string/save" />
+                <TextView
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="@string/demo_note" android:textSize="12sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+</ScrollView>

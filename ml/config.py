@@ -64,3 +64,16 @@ def split_ranges(timestamps):
 def split_label(timestamps):
     """Human-readable split, e.g. 'Train days 0-59 | validation 60-74 | test 75-89'."""
     return "Train days {} | validation {} | test {}".format(*split_ranges(timestamps))
+
+
+def xgb_params(model="full"):
+    """XGBoost settings for 'full' or 'precheck' from the xgb: section (old defaults if the section is missing)."""
+    default = dict(n_estimators=300, max_depth=5, learning_rate=0.08, subsample=0.8, colsample_bytree=0.8)
+    return {**default, **(load_config().get("xgb", {}).get(model) or {})}
+
+
+def risk_rule():
+    """The risk: section - high_precision, medium_recall, alert_budget (None = no cap)."""
+    r = {"high_precision": 0.8, "medium_recall": 0.9, "alert_budget": None}
+    r.update(load_config().get("risk") or {})
+    return r

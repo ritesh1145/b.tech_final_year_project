@@ -1,6 +1,8 @@
 """
 UPI Fraud XAI - backend.
 Run (from the backend folder):  uvicorn main:app --reload      Docs: http://127.0.0.1:8000/docs
+Dataset: v3 by default (config_v3.yaml: models, data and results from ml/models/v3, data/.../v3, docs/v3).
+         To serve the v2 models instead:  $env:UPI_CONFIG="config.yaml"; uvicorn main:app
 Storage: MongoDB from docker-compose.yml (docker compose up -d); falls back to in-memory if it is not running.
 """
 import asyncio
@@ -10,6 +12,8 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
+
+os.environ.setdefault("UPI_CONFIG", "config_v3.yaml")   # must be set before the services read the config
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -100,7 +104,7 @@ def health():
     return {"status": "ok", "models_loaded": SERVICE.ready, "error": SERVICE.error or None,
             "graph_evidence": graph_service.EVENTS is not None,
             "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE, "graph_importance_error": graph_service.IMPORTANCE_ERROR or None,
-            "storage": storage.info(), "precheck": precheck_service.info(),
+            "storage": storage.info(), "precheck": precheck_service.info(), "config": os.environ["UPI_CONFIG"],
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
 
 
@@ -225,6 +229,7 @@ def entity_risk(vpa: str):
 
 
 @app.patch("/api/predictions/{pred_id}/action")
+@app.post("/api/predictions/{pred_id}/action")    # POST too: Android's HttpURLConnection cannot send PATCH
 def prediction_action(pred_id: str, req: ActionIn):
     """What the user did after the warning (cancelled, paid anyway, ...)."""
     if not storage.set_action(pred_id, req.action):

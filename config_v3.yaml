@@ -1,7 +1,8 @@
 # Dataset v3 (ml/generate_v3.py). Same split fractions as config.yaml, so 180 days give
 # train = days 0-119 | validation = 120-149 | test = 150-179.
-# Outputs go to separate folders, so the v2 results, models and the backend stay untouched.
+# Outputs go to separate folders, so the v2 results and models stay untouched.
 # Use:  UPI_CONFIG=config_v3.yaml python ml/<script>.py
+# The backend serves this dataset by default (backend/main.py); scripts still default to config.yaml (v2).
 data:
   raw: data/raw/upi_v3.csv
   features: data/processed/v3/features.csv
@@ -10,7 +11,28 @@ data:
 split:
   train_frac: 0.667
   val_frac: 0.167
-seeds: [42, 43, 44]
+seeds: [42, 43, 44, 45, 46]
+xgb:                   # XGBoost settings for the risk models (ml/tune_xgb.py searches these on the validation days)
+  full:                # A+B+C model behind /api/analyze-txn (train_baselines.py, fusion.py, evaluate.py)
+    n_estimators: 200
+    max_depth: 8
+    learning_rate: 0.03
+    subsample: 1.0
+    colsample_bytree: 0.6
+    min_child_weight: 5
+    reg_lambda: 1
+  precheck:            # payment-time model behind /api/precheck (train_precheck_model.py)
+    n_estimators: 200
+    max_depth: 6
+    learning_rate: 0.05
+    subsample: 1.0
+    colsample_bytree: 0.6
+    min_child_weight: 1
+    reg_lambda: 3
+risk:                  # how a calibrated precheck score becomes Low / Medium / High (set on validation, never on test)
+  high_precision: 0.8  # High = lowest score where validation precision reaches this
+  medium_recall: 0.9   # Medium = highest score where validation recall is still >= this (guide, Phase 4) ...
+  alert_budget: 0.10   # ... but Medium never flags more than this share of validation payments (null = no cap)
 out:
   models: ml/models/v3
   docs: docs/v3

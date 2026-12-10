@@ -27,10 +27,12 @@ every other check (history, review queue, live alerts).
 1. **Live features**: the 14 history + graph features (15 on v3) come from the Redis feature store
    (`backend/services/features.py`, `docs/feature_store.md`), read before the attempt is recorded.
 2. **Payment features**: amount, hour, day, night flag, scam-looking payee name, UPI app (+ channel on v3).
-3. **Model**: `xgb_precheck.joblib` (`ml/train_precheck_model.py`), XGBoost trained on payments only, with the
-   same time split as every other model.
-4. **Calibration + thresholds** (guide 4.1): isotonic regression on the validation days; High = score where
-   validation precision reaches 0.8, Medium = highest score where recall is still >= 0.9.
+3. **Model**: `xgb_precheck.joblib` (`ml/train_precheck_model.py`, version `xgb-precheck-v2`), XGBoost trained on
+   payments only, with the same time split as every other model. Its settings are in the config (`xgb.precheck`),
+   chosen on the validation days by `ml/tune_xgb.py` (`docs/v3/results_tuning.md`).
+4. **Calibration + thresholds** (guide 4.1): isotonic regression on the validation days, then the shared rule in
+   `ml/risk.py` (config `risk:`): High = score where validation precision reaches 0.8; Medium = highest score where
+   recall is still >= 0.9, **capped so at most 10% of validation payments are Medium or higher** (alert budget).
 5. **Reasons**: SHAP TreeExplainer, worded for the value ("7.8x your usual amount", "First payment to this person",
    "3 other payments from you in the last 10 minutes").
 6. **Fraud type + advice**: rules (a collect channel counts as a collect request) > `cat_precheck` classifier >
@@ -44,20 +46,25 @@ within about 1 s, show "couldn't verify, be careful" and let the user continue.
 ## Results
 | | v2 (90 days) | v3 (180 days, label noise) |
 |---|---|---|
-| precheck model PR-AUC (3 seeds) | 0.971 | 0.696 |
-| full A+B+C model on the same payments (needs the SMS) | 0.992 | 0.720 |
-| recall / precision at High | 0.977 / 0.814 | 0.645 / 0.843 |
+| precheck model PR-AUC (5 seeds, tuned on v3) | 0.973 | 0.713 |
+| full A+B+C model on the same payments (needs the SMS) | 0.992 | 0.738 |
+| recall / precision at High | 0.978 / 0.822 | 0.666 / 0.766 |
+| recall / precision at Medium or higher | same as High (no Medium band) | 0.720 / 0.486 |
+| share of payments Medium or higher | 9.4% | 10.7% (guide's rule alone: about 70%) |
 | end-to-end check: API features vs offline | 0 mismatches of 62,140 | 0 mismatches of 139,376 |
 | API score vs offline model | identical | identical |
-| server latency per check, p50 / p95 | 5.0 / 7.0 ms | 7.2 / 12.0 ms |
+| server latency per check, p50 / p95 | 5.6 / 8.4 ms | 10.1 / 17.9 ms |
 
 Reports: `docs/results_precheck.md`, `docs/results_precheck_check.md` (and the same in `docs/v3/`).
-Checking before the SMS exists costs little: 0.021 PR-AUC on v2, 0.024 on v3.
+Checking before the SMS exists costs little: 0.019 PR-AUC on v2, 0.025 on v3.
+
+The backend serves v3 by default (`backend/main.py`); `$env:UPI_CONFIG="config.yaml"` before `uvicorn` serves v2.
 
 ## Open points
-- **Medium band on v3.** The guide's rule (Medium = recall >= 0.9) puts 70% of v3 payments in Medium, because
-  2% label noise makes 90% recall expensive. A real app needs an alert budget (for example Medium = recall 0.8,
-  or at most 10-15% of payments). On v2 Medium and High coincide, so there is no Medium band.
+- **Medium band on v3 (decided).** The guide's rule alone (Medium = recall >= 0.9) put about 70% of v3 payments
+  in Medium, because 2% label noise makes 90% recall expensive; users would learn to ignore it. The rule now has an
+  alert budget: Medium never flags more than 10% of validation payments (`risk.alert_budget`, set to `null` for
+  the plain guide rule). Both versions are reported in `results_precheck.md`. On v2 the budget does not bind.
 - **Dates in the demo.** The dataset ends on 29 June 2026; a check made "now" sees a gap of months since the
   user's last payment. Use `timestamp` to replay inside the data period.
 - Live GraphSAGE score (Pareekshit's `ml/graph/live_score.py`) is not fused in yet.

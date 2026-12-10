@@ -18,15 +18,15 @@ The guide's test: a single rule such as `amount > 50000` must score F1 well belo
 
 Passes: every single rule stays below F1 0.5 (best 0.222), well below the models (0.63-0.76), so no one shortcut solves the task.
 
-## 2. Random split vs time-ordered split (XGBoost, mean ± std over 3 seeds)
+## 2. Random split vs time-ordered split (XGBoost, mean ± std over 5 seeds)
 | Features | Split | PR_AUC | Precision | Recall | F1 |
 |---|---|---|---|---|---|
-| SMS only (A) | time-ordered (honest) | 0.629 ± 0.000 | 0.878 ± 0.014 | 0.492 ± 0.007 | 0.630 ± 0.002 |
-| SMS only (A) | random stratified | 0.630 ± 0.012 | 0.775 ± 0.026 | 0.509 ± 0.007 | 0.614 ± 0.009 |
-| A+B+C | time-ordered (honest) | 0.736 ± 0.004 | 0.911 ± 0.018 | 0.652 ± 0.006 | 0.760 ± 0.003 |
-| A+B+C | random stratified | 0.732 ± 0.026 | 0.910 ± 0.027 | 0.624 ± 0.014 | 0.741 ± 0.017 |
+| SMS only (A) | time-ordered (honest) | 0.636 ± 0.001 | 0.866 ± 0.029 | 0.494 ± 0.016 | 0.629 ± 0.006 |
+| SMS only (A) | random stratified | 0.626 ± 0.009 | 0.803 ± 0.039 | 0.495 ± 0.020 | 0.611 ± 0.012 |
+| A+B+C | time-ordered (honest) | 0.753 ± 0.001 | 0.881 ± 0.042 | 0.668 ± 0.018 | 0.759 ± 0.009 |
+| A+B+C | random stratified | 0.732 ± 0.020 | 0.889 ± 0.042 | 0.625 ± 0.022 | 0.733 ± 0.019 |
 
-Random minus time-ordered PR-AUC: SMS only (A) +0.001, A+B+C -0.004. The two splits give almost the same score here, because the history and graph features are already computed only from earlier transactions, so a random split leaks little. We still report the time-ordered split as the main result, because it matches deployment: the model is always tested on later transactions than it was trained on.
+Random minus time-ordered PR-AUC: SMS only (A) -0.010, A+B+C -0.021. The random split looks better, because it mixes transactions of the same fraud event into train and test. We still report the time-ordered split as the main result, because it matches deployment: the model is always tested on later transactions than it was trained on.
 
 ## 3. Precision-recall curves (A+B+C, seed 42)
 ![PR curves](images/eval_pr_curves.png)
@@ -35,7 +35,7 @@ Random minus time-ordered PR-AUC: SMS only (A) +0.001, A+B+C -0.004. The two spl
 |---|---|
 | LogReg | 0.671 |
 | RandomForest | 0.746 |
-| XGBoost | 0.731 |
+| XGBoost | 0.752 |
 | LightGBM | 0.735 |
 
 ## 4. Confusion matrices
@@ -43,20 +43,20 @@ Random minus time-ordered PR-AUC: SMS only (A) +0.001, A+B+C -0.004. The two spl
 
 | Model | TN | FP (false alarms) | FN (missed fraud) | TP |
 |---|---|---|---|---|
-| XGBoost SMS only (A) | 4599 | 26 | 189 | 184 |
-| XGBoost + graph (A+B+C) | 4600 | 25 | 130 | 243 |
+| XGBoost SMS only (A) | 4608 | 17 | 197 | 176 |
+| XGBoost + graph (A+B+C) | 4575 | 50 | 123 | 250 |
 
 ## 5. Recall per fraud scenario, by feature set
 ![Recall by scenario](images/eval_recall_by_scenario.png)
 
 | scenario | n_test | SMS only (A) | + history (A+B) | + graph (A+B+C) |
 |---|---|---|---|---|
-| Fake Payment Proof | 14 | 0.786 | 0.786 | 0.929 |
-| Investment Scam | 5 | 0.4 | 0.4 | 0.4 |
+| Fake Payment Proof | 14 | 0.786 | 0.786 | 1.0 |
+| Investment Scam | 5 | 0.2 | 0.4 | 0.8 |
 | Legit Bill Reminder | 3 | 0.0 | 0.0 | 0.0 |
 | Legit Collect Request | 1 | 0.0 | 0.0 | 0.0 |
 | Legit Credit | 1 | 0.0 | 0.0 | 0.0 |
-| Legit Family Fan-Out | 3 | 0.0 | 0.0 | 0.0 |
+| Legit Family Fan-Out | 3 | 0.0 | 0.333 | 0.0 |
 | Legit High-Value Transfer | 5 | 0.0 | 0.0 | 0.0 |
 | Legit Late-Night Food | 3 | 0.0 | 0.0 | 0.0 |
 | Legit New Merchant | 12 | 0.0 | 0.0 | 0.0 |
@@ -64,31 +64,31 @@ Random minus time-ordered PR-AUC: SMS only (A) +0.001, A+B+C -0.004. The two spl
 | Legit Refund Credit | 1 | 0.0 | 0.0 | 0.0 |
 | Legit Regular Payment | 54 | 0.0 | 0.0 | 0.0 |
 | Legit Salary Credit | 2 | 0.0 | 0.0 | 0.0 |
-| Mule Fan-In | 62 | 0.887 | 0.919 | 0.952 |
-| Mule Forwarding | 21 | 0.619 | 0.952 | 0.952 |
-| Mule Ring | 10 | 1.0 | 0.8 | 0.9 |
-| Phishing | 42 | 0.929 | 0.952 | 0.976 |
-| Probe Then Drain | 18 | 0.556 | 0.944 | 1.0 |
-| QR Swap | 8 | 0.0 | 0.0 | 0.125 |
-| Rapid Burst | 32 | 0.0 | 0.344 | 0.625 |
-| Shared-Device Ring | 48 | 0.708 | 0.792 | 0.958 |
-| Stealth Fraud | 22 | 0.455 | 0.455 | 0.636 |
+| Mule Fan-In | 62 | 0.871 | 0.903 | 0.968 |
+| Mule Forwarding | 21 | 0.524 | 0.857 | 1.0 |
+| Mule Ring | 10 | 0.8 | 0.8 | 0.9 |
+| Phishing | 42 | 0.881 | 0.881 | 0.976 |
+| Probe Then Drain | 18 | 0.667 | 0.889 | 1.0 |
+| QR Swap | 8 | 0.0 | 0.0 | 0.25 |
+| Rapid Burst | 32 | 0.0 | 0.531 | 0.719 |
+| Shared-Device Ring | 48 | 0.667 | 0.688 | 0.979 |
+| Stealth Fraud | 22 | 0.455 | 0.455 | 0.5 |
 
 False-positive rate per legitimate scenario (share wrongly flagged):
 | scenario | n_test | SMS only (A) | + history (A+B) | + graph (A+B+C) |
 |---|---|---|---|---|
 | Legit Bill Reminder | 145 | 0.0 | 0.0 | 0.0 |
-| Legit Collect Request | 90 | 0.0 | 0.011 | 0.0 |
-| Legit Credit | 133 | 0.0 | 0.0 | 0.008 |
-| Legit Family Fan-Out | 153 | 0.033 | 0.033 | 0.033 |
-| Legit High-Value Transfer | 168 | 0.083 | 0.077 | 0.036 |
+| Legit Collect Request | 90 | 0.0 | 0.0 | 0.0 |
+| Legit Credit | 133 | 0.0 | 0.0 | 0.068 |
+| Legit Family Fan-Out | 153 | 0.026 | 0.033 | 0.046 |
+| Legit High-Value Transfer | 168 | 0.036 | 0.048 | 0.065 |
 | Legit Late-Night Food | 193 | 0.0 | 0.0 | 0.0 |
-| Legit New Merchant | 494 | 0.0 | 0.0 | 0.002 |
-| Legit New P2P | 316 | 0.013 | 0.003 | 0.003 |
+| Legit New Merchant | 494 | 0.0 | 0.0 | 0.0 |
+| Legit New P2P | 316 | 0.006 | 0.006 | 0.009 |
 | Legit Refund Credit | 118 | 0.0 | 0.0 | 0.0 |
-| Legit Regular Payment | 2755 | 0.0 | 0.001 | 0.002 |
-| Legit Salary Credit | 55 | 0.018 | 0.073 | 0.0 |
-| Mule Fan-In | 1 | 0.0 | 1.0 | 1.0 |
+| Legit Regular Payment | 2755 | 0.001 | 0.001 | 0.005 |
+| Legit Salary Credit | 55 | 0.036 | 0.073 | 0.0 |
+| Mule Fan-In | 1 | 0.0 | 0.0 | 1.0 |
 | Mule Forwarding | 2 | 0.0 | 0.5 | 1.0 |
 | Phishing | 1 | 1.0 | 1.0 | 1.0 |
 | Rapid Burst | 1 | 0.0 | 1.0 | 1.0 |

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PayShield</string>
+    <string name="tagline">Checks a UPI payment before you enter your PIN</string>
+    <string name="check_title">Check this payment</string>
+    <string name="channel_alerts">Fraud warnings</string>
+
+    <!-- home -->
+    <string name="connecting">Connecting to the server…</string>
+    <string name="offline">Server not reachable (%1$s). Checks will say \"couldn\'t verify\".</string>
+    <string name="sec_pay">Check before you pay</string>
+    <string name="hint_payee">Payee UPI ID (e.g. name@okaxis)</string>
+    <string name="hint_amount">Amount in ₹</string>
+    <string name="check_payment">Check payment</string>
+    <string name="scan_qr">Scan QR code</string>
+    <string name="sec_sms">Check a message</string>
+    <string name="hint_sms">Paste a bank / UPI SMS here</string>
+    <string name="check_sms">Check SMS</string>
+    <string name="sec_protect">Background protection</string>
+    <string name="protect_help">Bank SMS and collect requests are checked automatically; risky ones raise a warning.</string>
+    <string name="protection_status">%1$s Read bank SMS    %2$s Read collect requests    %3$s Show warnings</string>
+    <string name="allow_sms">Allow SMS checks</string>
+    <string name="allow_listener">Allow collect-request checks</string>
+    <string name="allow_notif">Allow warnings</string>
+    <string name="sec_settings">Settings</string>
+    <string name="hint_server">Server address</string>
+    <string name="hint_user">User ID</string>
+    <string name="hint_device">Device ID</string>
+    <string name="hindi">Advice in Hindi (हिंदी)</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="demo_note">Demo: the user and device IDs come from the synthetic dataset, so the server knows their history. On a real phone, set the server to your computer\'s Wi-Fi address, e.g. http://192.168.1.5:8000.</string>
+    <string name="err_vpa">Enter a UPI ID like name@bank</string>
+    <string name="err_amount">Enter an amount</string>
+    <string name="err_sms">Paste a message first</string>
+    <string name="qr_not_upi">This QR code is not a UPI payment code</string>
+    <string name="qr_failed">Scanner not available: %1$s</string>
+
+    <!-- check screen -->
+    <string name="paying">Paying %1$s</string>
+    <string name="pay_sub">%1$s · %2$s · %3$s</string>
+    <string name="ch_qr">QR code</string>
+    <string name="ch_link">payment link</string>
+    <string name="ch_collect">collect request</string>
+    <string name="ch_manual">typed payment</string>
+    <string name="checking">Checking this payee…</string>
+    <string name="not_upi">Not a UPI payment link</string>
+    <string name="ask_amount">How much are you paying %1$s?</string>
+    <string name="check">Check</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="sms_check">Message check</string>
+    <string name="collect_check">Collect request check</string>
+    <string name="head_high">High risk: this looks like fraud</string>
+    <string name="head_critical">Critical: money may already have left your account</string>
+    <string name="head_medium">Be careful with this payment</string>
+    <string name="head_low">No warning signs found</string>
+    <string name="score_line">%1$s risk (score %2$s)</string>
+    <string name="why">Why</string>
+    <string name="what_to_do">What to do</string>
+    <string name="no_reasons">Nothing unusual about this payment.</string>
+    <string name="generic_advice">Do not enter your UPI PIN unless you know and trust this person.</string>
+    <string name="low_advice">Still check the name and amount before entering your PIN.</string>
+    <string name="unverified">Couldn\'t verify this payment (%1$s). Be careful: only pay people you know, and never enter your PIN to receive money.</string>
+    <string name="dont_pay">Don\'t pay</string>
+    <string name="continue_pay">Continue to pay</string>
+    <string name="pay_anyway">Pay anyway</string>
+    <string name="continue_anyway">Continue without check</string>
+    <string name="report_payee">Report this payee</string>
+    <string name="reported">Payee reported. Thank you.</string>
+    <string name="report_failed">Could not report now, try again later</string>
+    <string name="no_upi_app">No UPI app is installed to finish the payment</string>
+    <string name="choose_app">Pay with</string>
+    <plurals name="reports">
+        <item quantity="one">Reported by %d other user</item>
+        <item quantity="other">Reported by %d other users</item>
+    </plurals>
+
+    <!-- notifications -->
+    <string name="notif_sms">%1$s risk message</string>
+    <string name="notif_collect">%1$s risk collect request</string>
+</resources>

@@ -10,9 +10,10 @@ transaction SMS yet. This model therefore uses only what is known at that moment
 It is trained on PAYMENTS only (rows with a payee; on v3 only debits and collect approvals).
 
 Phase 4 steps from the guide:
-  - same XGBoost settings and time split as train_baselines.py, 3 seeds for the metrics
+  - XGBoost settings from the config (xgb.precheck, tuned by ml/tune_xgb.py), same time split, all config seeds
   - isotonic calibration fitted on the validation days, so a score of 0.8 means ~80% of such checks are fraud
-  - thresholds from validation: High = precision reaches 0.8, Medium = recall still >= 0.9
+  - thresholds from validation by the shared rule in ml/risk.py (config risk:): High = precision reaches 0.8,
+    Medium = recall still >= 0.9, capped so at most 10% of validation payments are Medium or higher
   - one bundle with model, calibrator, features, thresholds and a version name
 Also trains the fraud-type classifier for these features (cat_precheck.joblib).
 
@@ -27,16 +28,17 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.isotonic import IsotonicRegression
-from sklearn.metrics import (average_precision_score, f1_score, precision_recall_curve, precision_score,
+from sklearn.metrics import (average_precision_score, f1_score, precision_score,
                              recall_score, roc_auc_score)
 from xgboost import XGBClassifier
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "categorize"))
-from config import load_config, path, split_label, split_masks  # noqa: E402
+from config import load_config, path, risk_rule, split_label, split_masks, xgb_params  # noqa: E402
+from risk import thresholds  # noqa: E402
 from taxonomy import fraud_type  # noqa: E402
 
-VERSION = "xgb-precheck-v1"
+VERSION = "xgb-precheck-v2"
 APPS = ["GPay", "PhonePe", "Paytm", "BHIM", "AmazonPay", "Cred"]
 CHANNELS = ["qr", "link", "collect", "manual"]
 PAY_A = ["a_amount", "a_log_amount", "a_hour", "a_dow", "a_is_night", "a_vpa_scam_word"] + [f"a_app_{a}" for a in APPS]
@@ -64,26 +66,17 @@ def load():
 
 
 def make(seed, spw):
-    return XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.08, subsample=0.8, colsample_bytree=0.8,
-                         scale_pos_weight=spw, eval_metric="aucpr", n_jobs=-1, random_state=seed)
+    return XGBClassifier(**xgb_params("precheck"), scale_pos_weight=spw, eval_metric="aucpr", n_jobs=-1,
+                         random_state=seed)
 
 
-def thresholds(y_val, p_val):
-    """High = lowest score where validation precision reaches 0.8; Medium = highest score where recall >= 0.9."""
-    pr, rc, th = precision_recall_curve(y_val, p_val)
-    ok_p = np.where(pr[:-1] >= 0.8)[0]
-    high = float(th[ok_p[0]]) if len(ok_p) else float(th[-1])
-    ok_r = np.where(rc[:-1] >= 0.9)[0]
-    medium = float(th[ok_r[-1]]) if len(ok_r) else float(th[0])
-    return min(medium, high), high
-
-
-def metrics(y, p, high, medium):
-    yh, ym = (p >= high).astype(int), (p >= medium).astype(int)
+def metrics(y, p, t):
+    yh, ym, yg = (p >= t["high"]).astype(int), (p >= t["medium"]).astype(int), (p >= t["medium_by_recall"]).astype(int)
     return dict(PR_AUC=average_precision_score(y, p), ROC_AUC=roc_auc_score(y, p),
                 Precision_High=precision_score(y, yh, zero_division=0), Recall_High=recall_score(y, yh),
                 F1_High=f1_score(y, yh), Recall_Medium=recall_score(y, ym),
-                Alert_rate_Medium=float(ym.mean()))
+                Precision_Medium=precision_score(y, ym, zero_division=0), Alert_rate_Medium=float(ym.mean()),
+                Recall_Medium_guide=recall_score(y, yg), Alert_rate_Medium_guide=float(yg.mean()))
 
 
 def main():
@@ -99,18 +92,20 @@ def main():
         m = make(s, spw).fit(df.loc[tr, feats], y[tr])
         raw_va = m.predict_proba(df.loc[va, feats])[:, 1]
         cal = IsotonicRegression(out_of_bounds="clip").fit(raw_va, y[va])
-        medium, high = thresholds(y[va], cal.predict(raw_va))
+        t = thresholds(y[va], cal.predict(raw_va))
         p_te = cal.predict(m.predict_proba(df.loc[te, feats])[:, 1])
-        runs.append(metrics(y[te], p_te, high, medium))
+        runs.append(metrics(y[te], p_te, t))
         if keep is None:
-            keep = (m, cal, medium, high, p_te)
+            keep = (m, cal, t, p_te)
 
     # the full A+B+C model on the same payment rows, for comparison (needs the SMS, so it cannot run at precheck)
     full_feats = [c for c in df if c.startswith(("a_", "b_", "g_")) and not c.startswith("a_channel_")]
-    full = make(seeds[0], spw).fit(df.loc[tr, full_feats], y[tr])
+    full = XGBClassifier(**xgb_params("full"), scale_pos_weight=spw, eval_metric="aucpr", n_jobs=-1,
+                         random_state=seeds[0]).fit(df.loc[tr, full_feats], y[tr])
     full_ap = average_precision_score(y[te], full.predict_proba(df.loc[te, full_feats])[:, 1])
 
-    m, cal, medium, high, p_te = keep
+    m, cal, t, p_te = keep
+    medium, high = t["medium"], t["high"]
     one = df.loc[te, feats].iloc[:1].to_numpy(dtype=np.float32)
     m.set_params(n_jobs=1)
     t0 = time.perf_counter()
@@ -134,14 +129,28 @@ def main():
     cat_f1 = f1_score(fr_te.fraud_type, [classes[i] for i in clf.predict(fr_te[feats])], average="macro") if len(fr_te) else float("nan")
 
     joblib.dump({"model": m, "calibrator": cal, "features": feats, "version": VERSION,
-                 "thresholds": {"medium": medium, "high": high},
+                 "thresholds": {"medium": medium, "high": high}, "threshold_rule": t,
+                 "xgb_params": xgb_params("precheck"),
                  "test_metrics": {k: float(v) for k, v in runs[0].items()}}, f"{MODELS}/xgb_precheck.joblib")
     joblib.dump({"model": clf, "features": feats, "classes": classes}, f"{MODELS}/cat_precheck.joblib")
 
-    same_note = (" The two are equal here: at the score where precision reaches 0.8, recall is already above 0.9,"
-                 " so there is no Medium band on this data.") if medium == high else ""
     agg = {k: (np.mean([r[k] for r in runs]), np.std([r[k] for r in runs])) for k in runs[0]}
     fmt = lambda k: f"{agg[k][0]:.3f} ± {agg[k][1]:.3f}"  # noqa: E731
+    rule = risk_rule()
+    same_note = (" Medium and High are equal here: at the score where precision reaches the target, recall is already"
+                 " above the Medium target, so there is no separate Medium band on this data.") if medium == high else ""
+    if t["medium_by_budget"] is not None and t["medium"] > t["medium_by_recall"]:
+        cap_note = (f" The guide's recall rule alone would put Medium at {t['medium_by_recall']:.3f}, which flags"
+                    f" {agg['Alert_rate_Medium_guide'][0]:.0%} of test payments (recall {agg['Recall_Medium_guide'][0]:.3f});"
+                    f" the alert budget of {rule['alert_budget']:.0%} raises it to {medium:.3f}.")
+    elif rule["alert_budget"] is not None:
+        cap_note = " The alert budget does not bind on this data (the recall rule already flags few enough payments)."
+    else:
+        cap_note = ""
+    cap_rule = (f", capped so at most {rule['alert_budget']:.0%} of validation payments are Medium or higher"
+                if rule["alert_budget"] is not None else ", no alert budget")
+    p = xgb_params("precheck")
+    params = ", ".join(f"{k}={v}" for k, v in p.items())
     rep = f"""# Precheck model ({VERSION}) - used by POST /api/precheck
 
 {split_label(df.timestamp)}. Trained on payments only ({int(tr.sum()):,} train / {int(va.sum()):,} validation /
@@ -151,13 +160,19 @@ def main():
 The history (b_) and graph (g_) features come from the live Redis feature store at check time
 (`ml/features/live_features.py`); `ml/evaluation/feature_parity.py` shows they equal the offline values.
 
-**Calibration and thresholds (validation days, seed {seeds[0]} model):** isotonic regression; Medium >= {medium:.3f}
-(recall still >= 0.9), High >= {high:.3f} (precision reaches 0.8).{same_note}
+**XGBoost settings (config xgb.precheck):** {params}.
+
+**Calibration and thresholds (validation days, seed {seeds[0]} model):** isotonic regression, then the rule in
+`ml/risk.py`: High >= {high:.3f} (validation precision reaches {rule['high_precision']}); Medium >= {medium:.3f}
+(validation recall still >= {rule['medium_recall']}{cap_rule}).{cap_note}{same_note}
 
 ## Test metrics (calibrated scores)
-| PR-AUC | ROC-AUC | Precision at High | Recall at High | F1 at High | Recall at Medium | Share of checks >= Medium |
-|---|---|---|---|---|---|---|
-| {fmt('PR_AUC')} | {fmt('ROC_AUC')} | {fmt('Precision_High')} | {fmt('Recall_High')} | {fmt('F1_High')} | {fmt('Recall_Medium')} | {fmt('Alert_rate_Medium')} |
+| PR-AUC | ROC-AUC | Precision at High | Recall at High | F1 at High | Precision at Medium | Recall at Medium | Share of checks >= Medium |
+|---|---|---|---|---|---|---|---|
+| {fmt('PR_AUC')} | {fmt('ROC_AUC')} | {fmt('Precision_High')} | {fmt('Recall_High')} | {fmt('F1_High')} | {fmt('Precision_Medium')} | {fmt('Recall_Medium')} | {fmt('Alert_rate_Medium')} |
+
+With the guide's recall rule only (no alert budget): recall at Medium {fmt('Recall_Medium_guide')}, share of checks
+>= Medium {fmt('Alert_rate_Medium_guide')}.
 
 For comparison, the full A+B+C model (it also uses the SMS, so it can only run after the SMS arrives) reaches
 PR-AUC {full_ap:.3f} on the same test payments (seed {seeds[0]}). The gap is the price of checking before the SMS exists.

@@ -79,20 +79,21 @@ def describe(name: str, f: dict) -> str:
         return f"{_num(v)} hours since your last payment" if v >= 1 else f"{v * 60:.0f} minutes since your last payment"
     if name == "b_hour_deviation":
         return f"Unusual time for you ({_num(v)} h from your usual hour)" if v >= 3 else "Your usual time of day"
+    pl = lambda one, many: one if n == 1 else many  # noqa: E731  (1 payment / 2 payments)
     text = {
         "a_dow": "Day of the week",
         "a_vpa_scam_word": "Payee name looks like a scam handle (refund / kyc / helpdesk...)" if v else "Payee name looks ordinary",
-        "b_txn_count_24h": f"{n} payments from you in the last 24 hours",
-        "b_user_unique_vpas": f"You have paid {n} different people before",
-        "g_vpa_distinct_payers_total": f"{n} different people have paid this payee" if n else "Nobody has paid this payee before",
-        "g_vpa_distinct_payers_24h": f"Payee received money from {n} people in the last 24 hours",
-        "g_vpa_txn_count_1h": f"{n} payments to this payee in the last hour",
+        "b_txn_count_24h": f"{n} {pl('payment', 'payments')} from you in the last 24 hours",
+        "b_user_unique_vpas": f"You have paid {n} different {pl('person', 'people')} before",
+        "g_vpa_distinct_payers_total": f"{n} different {pl('person has', 'people have')} paid this payee" if n else "Nobody has paid this payee before",
+        "g_vpa_distinct_payers_24h": f"Payee received money from {n} {pl('person', 'people')} in the last 24 hours",
+        "g_vpa_txn_count_1h": f"{n} {pl('payment', 'payments')} to this payee in the last hour",
         "g_vpa_never_seen_before": "Brand-new payee: nobody has paid it before" if v else "Payee is known in the network",
-        "g_device_distinct_users": f"{n} accounts have used this device",
+        "g_device_distinct_users": f"{n} {pl('account has', 'accounts have')} used this device",
         "g_user_is_new_vpa": "First payment to this person" if v else "You have paid this person before",
-        "g_user_txn_count_10min": f"{n} other payments from you in the last 10 minutes",
-        "g_user_history_len": f"{n} earlier payments from this account",
-        "g_vpa_out_txn_24h": f"Payee's account sent money on {n} times in the last 24 hours",
+        "g_user_txn_count_10min": f"{n} other {pl('payment', 'payments')} from you in the last 10 minutes",
+        "g_user_history_len": f"{n} earlier {pl('payment', 'payments')} from this account",
+        "g_vpa_out_txn_24h": f"Payee's account sent money on {n} {pl('time', 'times')} in the last 24 hours",
     }
     if name in text:
         return text[name]

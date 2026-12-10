@@ -9,7 +9,24 @@ data:
 split:                 # by time: train = first 66.7% of days, validation = next 16.7%, test = rest
   train_frac: 0.667    # = days 0-59 of 90
   val_frac: 0.167      # = days 60-74 of 90; test = days 75-89
-seeds: [42, 43, 44]
+seeds: [42, 43, 44, 45, 46]
+xgb:                   # XGBoost settings for the risk models (ml/tune_xgb.py searches these on the validation days)
+  full:                # A+B+C model behind /api/analyze-txn (train_baselines.py, fusion.py, evaluate.py)
+    n_estimators: 300
+    max_depth: 5
+    learning_rate: 0.08
+    subsample: 0.8
+    colsample_bytree: 0.8
+  precheck:            # payment-time model behind /api/precheck (train_precheck_model.py)
+    n_estimators: 300
+    max_depth: 5
+    learning_rate: 0.08
+    subsample: 0.8
+    colsample_bytree: 0.8
+risk:                  # how a calibrated precheck score becomes Low / Medium / High (set on validation, never on test)
+  high_precision: 0.8  # High = lowest score where validation precision reaches this
+  medium_recall: 0.9   # Medium = highest score where validation recall is still >= this (guide, Phase 4) ...
+  alert_budget: 0.10   # ... but Medium never flags more than this share of validation payments (null = no cap)
 out:                   # where models, reports and figures are written
   models: ml/models
   docs: docs

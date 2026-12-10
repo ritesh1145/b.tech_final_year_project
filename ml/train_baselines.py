@@ -22,7 +22,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
-from config import load_config, path, split_masks, split_ranges
+from config import load_config, path, split_masks, split_ranges, xgb_params
 
 warnings.filterwarnings("ignore")
 SEEDS = load_config()["seeds"]
@@ -48,9 +48,8 @@ def make(name, seed, spw):
         return RandomForestClassifier(n_estimators=300, min_samples_leaf=2, n_jobs=-1,
                                       class_weight="balanced_subsample", random_state=seed)
     if name == "XGBoost":
-        return XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.08, subsample=0.8,
-                             colsample_bytree=0.8, scale_pos_weight=spw, eval_metric="aucpr",
-                             n_jobs=-1, random_state=seed)
+        return XGBClassifier(**xgb_params("full"), scale_pos_weight=spw, eval_metric="aucpr",
+                             n_jobs=-1, random_state=seed)   # settings from config xgb.full (ml/tune_xgb.py)
     return LGBMClassifier(n_estimators=300, learning_rate=0.08, num_leaves=31, subsample=0.8,
                           colsample_bytree=0.8, scale_pos_weight=spw, random_state=seed,
                           verbose=-1, n_jobs=-1)
@@ -139,7 +138,7 @@ D_TR, D_VA, D_TE = split_ranges(df["timestamp"])
 rep = f"""# Baseline results (time-based split)
 
 Train: days {D_TR} ({len(train)} rows, {train.is_fraud.mean():.1%} fraud) | Validation: days {D_VA} ({len(val)}) | Test: days {D_TE} ({len(test)}, {test.is_fraud.mean():.1%} fraud).
-Mean ± std over 3 seeds. Threshold chosen on validation, applied unchanged to test. Primary metric: PR-AUC.
+Mean ± std over {len(SEEDS)} seeds. Threshold chosen on validation, applied unchanged to test. Primary metric: PR-AUC.
 
 ## 1. Model comparison (features A+B+C)
 {md(t_models)}

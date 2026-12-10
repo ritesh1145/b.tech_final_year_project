@@ -1,12 +1,17 @@
 """
 results_service.py - model metrics for the dashboard (guide, Phase 7.1), read from the results
-files in docs/. Nothing is retrained or loaded here; if a file is missing it is just skipped.
+files in the dataset's docs folder (docs/ for v2, docs/v3/ for v3). Nothing is retrained or loaded here; if a file is missing it is just skipped.
 """
 import csv
 import re
+import sys
 from pathlib import Path
 
-DOCS = Path(__file__).resolve().parents[2] / "docs"
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "ml"))
+from config import path  # noqa: E402  (results folder of the dataset the backend serves)
+
+DOCS = Path(path("out", "docs"))
 _NUM = re.compile(r"^\s*(-?[\d.]+)\s*(?:±\s*([\d.]+))?\s*$")
 
 

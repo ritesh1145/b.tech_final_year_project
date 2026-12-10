@@ -4,7 +4,7 @@ fusion.py - does GraphSAGE add anything to XGBoost?  (hybrid model + ablation)
 p_fused = w * p_xgb + (1 - w) * p_gnn, with w and the decision threshold chosen on the
 VALIDATION period only, then frozen for the test period. Same time split as everywhere.
 
-Rows compared (3 seeds):
+Rows compared (config seeds):
   XGBoost A+B+C           handcrafted history + graph features
   GraphSAGE               learned graph representation only
   XGBoost A+B             no handcrafted graph features
@@ -20,7 +20,7 @@ from sklearn.metrics import (average_precision_score, f1_score, precision_recall
                              precision_score, recall_score, roc_auc_score)
 from xgboost import XGBClassifier
 
-from config import load_config, path, split_masks
+from config import load_config, path, split_masks, xgb_params
 
 SEEDS = load_config()["seeds"]
 df = pd.read_csv(path("data", "features"), parse_dates=["timestamp"])
@@ -45,8 +45,7 @@ def metrics(yv, pv, yt, pt):
 
 def xgb_probs(feats, seed):
     w = (tr.is_fraud == 0).sum() / (tr.is_fraud == 1).sum()
-    m = XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.08, subsample=0.8, colsample_bytree=0.8,
-                      scale_pos_weight=w, eval_metric="aucpr", n_jobs=-1, random_state=seed)
+    m = XGBClassifier(**xgb_params("full"), scale_pos_weight=w, eval_metric="aucpr", n_jobs=-1, random_state=seed)
     m.fit(tr[feats], tr.is_fraud)
     return m.predict_proba(va[feats])[:, 1], m.predict_proba(te[feats])[:, 1]
 

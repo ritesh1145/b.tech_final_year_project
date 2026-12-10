@@ -1,6 +1,6 @@
 fraud_scenario,n_test_frauds,recall
-Fake Payment Proof,14,0.929
-Investment Scam,5,0.4
+Fake Payment Proof,14,1.0
+Investment Scam,5,0.8
 Legit Bill Reminder,3,0.0
 Legit Collect Request,1,0.0
 Legit Credit,1,0.0
@@ -12,12 +12,12 @@ Legit New P2P,6,0.0
 Legit Refund Credit,1,0.0
 Legit Regular Payment,54,0.0
 Legit Salary Credit,2,0.0
-Mule Fan-In,62,0.952
-Mule Forwarding,21,0.952
+Mule Fan-In,62,0.968
+Mule Forwarding,21,1.0
 Mule Ring,10,0.9
 Phishing,42,0.976
 Probe Then Drain,18,1.0
-QR Swap,8,0.125
-Rapid Burst,32,0.625
-Shared-Device Ring,48,0.958
-Stealth Fraud,22,0.636
+QR Swap,8,0.25
+Rapid Burst,32,0.719
+Shared-Device Ring,48,0.979
+Stealth Fraud,22,0.5

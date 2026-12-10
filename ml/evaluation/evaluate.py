@@ -33,7 +33,7 @@ from sklearn.preprocessing import StandardScaler  # noqa: E402
 from xgboost import XGBClassifier  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import load_config, path, split_masks, split_ranges  # noqa: E402
+from config import load_config, path, split_masks, split_ranges, xgb_params  # noqa: E402
 
 warnings.filterwarnings("ignore")
 SEEDS = load_config()["seeds"]
@@ -70,8 +70,7 @@ def make(name, seed, spw):
         return RandomForestClassifier(n_estimators=300, min_samples_leaf=2, n_jobs=-1,
                                       class_weight="balanced_subsample", random_state=seed)
     if name == "XGBoost":
-        return XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.08, subsample=0.8,
-                             colsample_bytree=0.8, scale_pos_weight=spw, eval_metric="aucpr",
+        return XGBClassifier(**xgb_params("full"), scale_pos_weight=spw, eval_metric="aucpr",
                              n_jobs=-1, random_state=seed)
     return LGBMClassifier(n_estimators=300, learning_rate=0.08, num_leaves=31, subsample=0.8,
                           colsample_bytree=0.8, scale_pos_weight=spw, random_state=seed, verbose=-1, n_jobs=-1)
@@ -252,7 +251,7 @@ The guide's test: a single rule such as `amount > 50000` must score F1 well belo
 
 {rules_verdict}
 
-## 2. Random split vs time-ordered split (XGBoost, mean ± std over 3 seeds)
+## 2. Random split vs time-ordered split (XGBoost, mean ± std over {len(SEEDS)} seeds)
 {md(t_split)}
 
 {split_verdict}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#1F4E79</color>
+    <color name="brand_dark">#163A5C</color>
+    <color name="risk_high">#C62828</color>
+    <color name="risk_medium">#E68A00</color>
+    <color name="risk_low">#2E7D32</color>
+    <color name="risk_unknown">#616161</color>
+    <color name="warn_bg">#FFF4D6</color>
+    <color name="ic_background">#1F4E79</color>
+</resources>

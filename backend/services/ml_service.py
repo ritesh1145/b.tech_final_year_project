@@ -50,6 +50,35 @@ LABELS = {
     "g_user_history_len": "Number of earlier transactions by user",
 }
 
+# Yes / no features read better as a sentence than as "...: 1"
+FLAGS = {
+    "a_contains_url_or_phone": ("Contains a link or phone number", "No link or phone number"),
+    "a_has_pin_word": ("Mentions the UPI PIN", "Does not mention the UPI PIN"),
+    "a_has_request_word": ("Uses payment-request wording", "No payment-request wording"),
+    "a_has_refund_word": ("Mentions a refund, cashback or reward", "No refund or reward wording"),
+    "a_vpa_missing": ("No payee named in the SMS", "Payee named in the SMS"),
+    "a_vpa_scam_word": ("Payee name looks like a scam handle", "Payee name looks ordinary"),
+    "a_is_night": ("Night-time transaction", "Daytime transaction"),
+    "a_sender_registered": ("Sent from a registered bank sender", "Not from a registered bank sender"),
+    "a_sender_numeric": ("Sent from a plain phone number", "Not from a plain phone number"),
+    "a_sender_other": ("Unusual sender id", "Usual sender id"),
+    "g_vpa_never_seen_before": ("Payee never seen in the system", "Payee is known in the system"),
+    "g_user_is_new_vpa": ("First payment to this payee", "Has paid this payee before"),
+}
+
+
+def describe(f: str, val: float) -> str:
+    if f in FLAGS:
+        return FLAGS[f][0] if val >= 0.5 else FLAGS[f][1]
+    if f in ("a_amount", "a_log_amount") and val == 0:
+        return "No payment amount in the SMS (it asks you to act instead)"
+    if f == "a_sms_len":
+        return f"Message length: {val:,.0f} characters"
+    if f == "a_urgency":
+        return f"Urgency level {val:.0f} of 5"
+    shown = f"{val:,.0f}" if abs(val) >= 100 else f"{val:.2f}".rstrip("0").rstrip(".")
+    return f"{LABELS.get(f, f)}: {shown}"
+
 
 def as_array(X: pd.DataFrame) -> np.ndarray:
     """Model input as float32 (XGBoost uses float32 inside, so scores are unchanged). A 1-row DataFrame
@@ -110,11 +139,7 @@ class MLService:
         for i in idx:
             f = X.columns[i]
             val = X.iloc[0, i]
-            shown = f"{val:,.0f}" if abs(val) >= 100 else f"{val:.2f}".rstrip("0").rstrip(".")
-            desc = f"{LABELS.get(f, f)}: {shown}"
-            if f in ("a_amount", "a_log_amount") and val == 0:
-                desc = "No payment amount in the SMS (it asks you to act instead)"
-            factors.append(Factor(feature=f, impact=round(float(sv[i]), 3), description=desc))
+            factors.append(Factor(feature=f, impact=round(float(sv[i]), 3), description=describe(f, float(val))))
         return p, factors, round(base, 3), band(p, bundle["threshold"]), bundle["threshold"]
 
     # ---------- text-only ----------

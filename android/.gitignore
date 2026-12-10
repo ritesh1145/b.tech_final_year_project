@@ -1,0 +1,10 @@
+# Gradle and Android Studio files (generated on each machine)
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+.kotlin/

@@ -24,6 +24,7 @@ import pandas as pd
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("FEATURE_STORE_PRELOAD", "0")       # this script loads the history itself
 os.environ.setdefault("STORAGE", "memory")
+os.environ.setdefault("UPI_CONFIG", "config.yaml")   # scripts default to v2; the backend alone defaults to v3
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 sys.path.insert(0, os.path.join(ROOT, "ml"))
 os.chdir(os.path.join(ROOT, "backend"))

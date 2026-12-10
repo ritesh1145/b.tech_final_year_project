@@ -1,0 +1,32 @@
+package com.payshield.app
+
+import android.content.Context
+
+/** App settings. Defaults suit the Android emulator talking to the backend on the same computer. */
+object Prefs {
+    /** 10.0.2.2 is the computer running the emulator. On a real phone use the computer's Wi-Fi IP. */
+    const val DEFAULT_SERVER = "http://10.0.2.2:8000"
+
+    /** A user from the synthetic dataset, so the server has a payment history for the demo. */
+    const val DEFAULT_USER = "U0465"
+    const val DEFAULT_DEVICE = "D0465"
+
+    /** How long a pre-payment check may take before the app fails open (guide 7.2 e: about 1 second). */
+    const val CHECK_TIMEOUT_MS = 1500
+
+    private fun sp(c: Context) = c.getSharedPreferences("payshield", Context.MODE_PRIVATE)
+
+    fun server(c: Context): String = (sp(c).getString("server", DEFAULT_SERVER) ?: DEFAULT_SERVER).trimEnd('/')
+    fun userId(c: Context): String = sp(c).getString("user", DEFAULT_USER) ?: DEFAULT_USER
+    fun deviceId(c: Context): String = sp(c).getString("device", DEFAULT_DEVICE) ?: DEFAULT_DEVICE
+    fun hindi(c: Context): Boolean = sp(c).getBoolean("hindi", false)
+
+    fun save(c: Context, server: String, user: String, device: String, hindi: Boolean) {
+        sp(c).edit()
+            .putString("server", server.trim().ifEmpty { DEFAULT_SERVER })
+            .putString("user", user.trim().ifEmpty { DEFAULT_USER })
+            .putString("device", device.trim().ifEmpty { DEFAULT_DEVICE })
+            .putBoolean("hindi", hindi)
+            .apply()
+    }
+}

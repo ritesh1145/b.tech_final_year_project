@@ -17,15 +17,15 @@ The guide's test: a single rule such as `amount > 50000` must score F1 well belo
 
 **Fails for: `payee name has a scam word` (F1 0.605).** One field on its own catches a large share of fraud, which real data would not allow (real mules rarely have scam-looking names). This is a generator shortcut to fix: give most mule accounts ordinary personal names, then re-run all experiments. All other single rules stay below 0.5 (best 0.450).
 
-## 2. Random split vs time-ordered split (XGBoost, mean ± std over 3 seeds)
+## 2. Random split vs time-ordered split (XGBoost, mean ± std over 5 seeds)
 | Features | Split | PR_AUC | Precision | Recall | F1 |
 |---|---|---|---|---|---|
-| SMS only (A) | time-ordered (honest) | 0.929 ± 0.001 | 0.922 ± 0.017 | 0.796 ± 0.011 | 0.854 ± 0.002 |
-| SMS only (A) | random stratified | 0.936 ± 0.010 | 0.927 ± 0.039 | 0.824 ± 0.006 | 0.872 ± 0.018 |
-| A+B+C | time-ordered (honest) | 0.993 ± 0.000 | 0.970 ± 0.006 | 0.952 ± 0.004 | 0.961 ± 0.001 |
-| A+B+C | random stratified | 0.989 ± 0.003 | 0.971 ± 0.015 | 0.938 ± 0.012 | 0.954 ± 0.013 |
+| SMS only (A) | time-ordered (honest) | 0.928 ± 0.001 | 0.920 ± 0.014 | 0.800 ± 0.012 | 0.856 ± 0.005 |
+| SMS only (A) | random stratified | 0.931 ± 0.011 | 0.915 ± 0.034 | 0.815 ± 0.013 | 0.862 ± 0.019 |
+| A+B+C | time-ordered (honest) | 0.993 ± 0.000 | 0.969 ± 0.005 | 0.953 ± 0.005 | 0.961 ± 0.001 |
+| A+B+C | random stratified | 0.987 ± 0.004 | 0.967 ± 0.013 | 0.937 ± 0.013 | 0.952 ± 0.011 |
 
-Random minus time-ordered PR-AUC: SMS only (A) +0.007, A+B+C -0.004. The two splits give almost the same score here, because the history and graph features are already computed only from earlier transactions, so a random split leaks little. We still report the time-ordered split as the main result, because it matches deployment: the model is always tested on later transactions than it was trained on.
+Random minus time-ordered PR-AUC: SMS only (A) +0.003, A+B+C -0.006. The two splits give almost the same score here, because the history and graph features are already computed only from earlier transactions, so a random split leaks little. We still report the time-ordered split as the main result, because it matches deployment: the model is always tested on later transactions than it was trained on.
 
 ## 3. Precision-recall curves (A+B+C, seed 42)
 ![PR curves](images/eval_pr_curves.png)
