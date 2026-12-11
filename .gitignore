@@ -13,3 +13,4 @@ venv312/
 
 # console log of ml/run_all.py
 run_all.log
+docs/paper/.tools/

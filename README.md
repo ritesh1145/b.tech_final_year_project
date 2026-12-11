@@ -1,6 +1,7 @@
 # Explainable Temporal-Graph-Based UPI Fraud Detection with Real-Time Pre-Payment Risk Advisory
 
-B.Tech final-year project - Ritesh Singh, Aditi Yadav, Pareekshit Singh.
+B.Tech final-year project - Ritesh Singh, Aditi Yadav, Pareekshit Singh. Guide: Dr. Swati Singal; co-guide: Dr. Shelja Sharma
+(Sharda University).
 
 Most UPI fraud tricks the user into approving the payment themselves: a fake collect request, a phishing SMS, a
 caller pretending to be the bank. This system checks a payment **before the user enters the PIN** and:
@@ -15,6 +16,11 @@ It only advises. It never touches money, PINs or bank systems. The data is synth
 prototype, not a production system.
 
 ![Risk card for a replayed transaction](docs/images/demo_full_context.png)
+
+**Everything about the project in one file** (idea, datasets, features, models, every experiment and number, how to
+run and demo, timeline, known issues, viva questions): [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md).
+
+**Research paper (6 pages, IEEE two-column):** [`docs/paper/paper_final_ieee.pdf`](docs/paper/paper_final_ieee.pdf).
 
 **Full project status, results and next steps:** [`docs/project_status.md`](docs/project_status.md).
 
@@ -48,6 +54,8 @@ goes from 0.706 to 0.722 with the fusion; on v2 validation picks w = 1.0, so the
   no check over the app's 1.5 s fail-open limit.
 - Live features match the offline training features exactly (0 mismatches over 210,000 / 450,000 values, v2 / v3).
 - v3 (30k txns, 180 days, 2% label noise, all 9 fraud types) is deliberately harder than v2 (15k txns, 90 days).
+- SMS parser on a blind set of 30 new formats (11 Dec 2026): amount, payee VPA and link 1.00, all five fields 0.50;
+  AutoPay mandates, refunds and new urgency wording are the weak spots (`docs/results_parser.md`, section 1c).
 - Limitation: the SMS-only model does not carry over to SMS from another generator (seed_2500 set, v3 PR-AUC 0.654,
   75.4% of legitimate SMS flagged; `docs/v3/results_seed2500.md`).
 
@@ -108,6 +116,9 @@ network in *Graph view*.
    `..\venv312\Scripts\python.exe -m uvicorn main:app --port 8000 --workers 4` (from `backend/`). With a real Redis,
    start it once with 1 worker until `/api/health` shows the feature store `ready`, then restart with 4 workers, so
    the history is loaded once and not by every worker at the same time.
+   **Memory:** each worker loads its own models, graph and feature store. In the 11 Dec 2026 rehearsal on a laptop
+   with 7.7 GB RAM, 4 workers took about 3.5 GB and nearly ran it out of memory; 1 worker used about 0.45 GB.
+   On a laptop with 8 GB, close other programs or use `--workers 2`.
 3. Open http://127.0.0.1:8000/api/health: `config` is `config_v3.yaml`, `feature_store` is `ready`, `graph_score`
    is available and `storage` shows `mongodb` (or `memory` without Docker).
 4. Start the dashboard (`npm run dev` in `frontend/`) and open each page once: Analyze, Live alerts, History, Review
@@ -161,7 +172,7 @@ Checks and experiments (`ml/evaluation/`, `ml/graph/`):
 | `precheck_check.py` | every test payment through `/api/precheck` | `docs/results_precheck_check.md` |
 | `evidence_parity.py` | indexed graph evidence = original | `docs/results_graph_speed.md` |
 | `latency_test.py [--quick]` | Experiment G, p95 < 200 ms | `docs/results_latency.md` |
-| `parser_eval.py` | SMS parser accuracy | `docs/results_parser.md` |
+| `parser_eval.py` | SMS parser accuracy, incl. the blind set `sms_parser_blind2.csv` | `docs/results_parser.md` |
 | `shap_stability.py` | SHAP explanation stability | `docs/results_shap_stability.md` |
 | `ml/graph/experiment_f.py` (v3) | edge importance vs true mule rings | `docs/v3/results_gnn.md` |
 
@@ -190,12 +201,18 @@ config.yaml     dataset paths, time split, seeds (v2); config_v3.yaml for v3
 | Storage, feedback, privacy | [`docs/storage.md`](docs/storage.md) |
 | Dashboard | [`docs/dashboard.md`](docs/dashboard.md) |
 | Graph schema | [`docs/graph_schema.md`](docs/graph_schema.md) |
+| Android app and real-phone test | [`docs/android_app.md`](docs/android_app.md) |
+| Latency and load tests | [`docs/results_latency.md`](docs/results_latency.md), [`docs/results_load.md`](docs/results_load.md) |
+| SMS parser accuracy | [`docs/results_parser.md`](docs/results_parser.md) |
+| Complete project guide (start to end) | [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md) |
+| **Final paper, 6 pages, IEEE two-column (A4)** | [`docs/paper/paper_final.md`](docs/paper/paper_final.md) -> [`paper_final_ieee.docx`](docs/paper/paper_final_ieee.docx), [`.pdf`](docs/paper/paper_final_ieee.pdf); built by `docs/paper/make_ieee_docx.js`, figures by `docs/paper/make_paper_figures.py` (`docs/paper/figures/`) |
+| Longer paper draft (sources of every number in comments, AI-use disclosure) | [`docs/paper/paper_draft.md`](docs/paper/paper_draft.md); 4-page IEEE version [`paper_draft_ieee.pdf`](docs/paper/paper_draft_ieee.pdf) |
 
 ## Team
 | Member | Area |
 |---|---|
-| Ritesh Singh | baselines, features, live feature store, pre-payment check, fraud-type categoriser, storage, evaluation |
-| Aditi Yadav | backend API, SHAP explanations, dashboard, SMS parser, latency |
+| Ritesh Singh | baselines, features, live feature store, pre-payment check, fraud-type categoriser, storage, evaluation, Android app |
+| Aditi Yadav | backend API, SHAP explanations, dashboard, SMS parser, latency and load tests, Hindi advice |
 | Pareekshit Singh | graph features, GraphSAGE, fusion, graph evidence, dataset v3 |
 
 Contributions go through pull requests from each member's fork `main` to

@@ -5,7 +5,7 @@
     "pre_payment": {
       "en": ["You never need your UPI PIN to receive money. Decline this request.",
              "Do not trust 'refund', 'cashback' or 'prize' requests from unknown UPI IDs."],
-      "hi": ["पैसे पाने के लिए कभी भी UPI PIN डालने की ज़रूरत नहीं होती। यह अनुरोध अस्वीकार करें।",
+      "hi": ["पैसे पाने के लिए कभी भी UPI PIN डालने की ज़रूरत नहीं होती। इस अनुरोध को अस्वीकार करें।",
              "अनजान UPI ID से आए 'रिफ़ंड', 'कैशबैक' या 'इनाम' वाले अनुरोधों पर भरोसा न करें।"],
       "actions": ["decline", "report_vpa"]
     },
@@ -49,7 +49,7 @@
     "pre_payment": {
       "en": ["First payment to this person. If someone called claiming to be your bank, police or a relative in trouble, hang up and call them back on a number you already know.",
              "Banks never ask you to pay money to 'verify' your account."],
-      "hi": ["इस व्यक्ति को आपका यह पहला भुगतान है। अगर किसी ने बैंक, पुलिस या मुसीबत में फँसा रिश्तेदार बनकर कॉल किया है, तो फ़ोन काट दें और उन्हें ऐसे नंबर पर ख़ुद कॉल करें जो आपको पहले से पता हो।",
+      "hi": ["आप इस व्यक्ति को पहली बार भुगतान कर रहे हैं। अगर किसी ने बैंक, पुलिस या मुसीबत में फँसा रिश्तेदार बनकर कॉल किया है, तो फ़ोन काट दें और उन्हें ऐसे नंबर पर ख़ुद कॉल करें जो आपको पहले से पता हो।",
              "बैंक आपका खाता 'सत्यापित' करने के लिए कभी पैसे नहीं माँगते।"],
       "actions": ["hang_up", "verify_payee", "cancel"]
     },
@@ -75,7 +75,7 @@
     "pre_payment": {
       "en": ["Several payments are leaving this account within minutes. If you did not make them, someone else may control your account.",
              "Uninstall any screen-sharing app (AnyDesk, TeamViewer) that a caller asked you to install."],
-      "hi": ["कुछ ही मिनटों में इस खाते से कई भुगतान हो रहे हैं। अगर ये आपने नहीं किए, तो हो सकता है कोई और आपका खाता चला रहा हो।",
+      "hi": ["कुछ ही मिनटों में इस खाते से कई भुगतान हो रहे हैं। अगर ये आपने नहीं किए, तो हो सकता है कोई और आपके खाते का इस्तेमाल कर रहा हो।",
              "किसी कॉल करने वाले के कहने पर लगाया गया स्क्रीन-शेयरिंग ऐप (AnyDesk, TeamViewer) हटा दें।"],
       "actions": ["block_upi", "change_pin", "uninstall_app"]
     },

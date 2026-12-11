@@ -46,7 +46,7 @@ optimistic; the step-by-step gains are the claim.
 | 7. Dashboard + Android | **Built** | 6 dashboard pages + pre-payment check form; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open; **11 Dec 2026: one overall 1.5 s deadline, typed amount forwarded to the UPI app, UPI app name sent with each check; 13 of 13 emulator tests pass** | background SMS and collect-request warnings on a real phone (the foreground checks pass on an OPPO A78, Android 15, 11 Dec 2026) |
 | 8. GraphSAGE + fusion | Done | GraphSAGE, fusion, indexed evidence (~30x faster), **live GraphSAGE score fused into `/api/precheck` and `/api/analyze-txn`** (v3 precheck PR-AUC 0.709 -> 0.722, end-to-end check PASS, `docs/v3/results_live_graph.md`), edge importance on request, test-period graph cache for replays, Experiments E and F, explanation quality | - |
 | 9. Retraining loop | Done | `ml/retrain.py` (feedback labels, rolling window, shadow model, promote only if the validation gain > 1 std and alerts within budget, rollback), drift (`ml/drift.py`, `GET /api/drift`), Experiment H on a 13-week v3 stream (`docs/v3/results_retrain.md`) | a stream with injected drift (the generator is stationary, so retraining showed no gain) |
-| 10. Experiments + paper | Partly | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
+| 10. Experiments + paper | **Done** | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
 
 **Summary.** All the pieces of a live pre-payment check now exist and are connected: phone app or dashboard ->
 payment details -> Redis feature store -> precheck model -> SHAP -> fraud type and advice -> storage. What remains
@@ -207,7 +207,7 @@ Build, demo and emulator results: `docs/android_app.md`.
 ### 4.7 Explainability, parser and latency (Aditi)
 | Work | Script | Result |
 |---|---|---|
-| SMS parser accuracy | `ml/evaluation/parser_eval.py` | all five fields correct: holdout 0.53 (v1) -> 0.60 (v2) -> 0.67 (v3); Pareekshit's blind set 0.33 (v2, blind) -> 0.93 (v3, written from those errors, so no longer blind); **v3 changes 0 fields on all 90,200 dataset SMS** (v2, v3, stream), so model inputs are unchanged (10 Dec 2026) |
+| SMS parser accuracy | `ml/evaluation/parser_eval.py` | all five fields correct: holdout 0.53 (v1) -> 0.60 (v2) -> 0.67 (v3); Pareekshit's blind set 0.33 (v2, blind) -> 0.93 (v3, written from those errors, so no longer blind); **v3 changes 0 fields on all 90,200 dataset SMS** (v2, v3, stream), so model inputs are unchanged (10 Dec 2026). **Honest blind score (11 Dec 2026, Ritesh's `sms_parser_blind2.csv`, v3 unchanged after it): all five fields 0.50** (v2: 0.47); amount, VPA and link 1.00, txn_type 0.60, urgency recall 0.29 |
 | Experiment G latency | `ml/evaluation/latency_test.py` | re-run 11 Dec 2026 on v3 with the live GraphSAGE fusion and edge importance on request (`docs/results_latency.md`): one check, stage-sum p95 9.8 ms text-only, **15.1 ms precheck** (fusion 0.7 ms, 300/300 fused), 23.4 ms full context; replays over all 30 test days 300/300 fused; one HTTP user p95 28 ms; one worker meets p95 < 200 ms up to 20 checks/s, four workers up to 60. Edge importance for the graph view: first request p95 322 ms, cached 2.0 ms |
 | Locust load test | `ml/evaluation/locustfile.py`, `load_test.py` | 11 Dec 2026, v3, fusion + importance on request: one worker 10 / 50 users p95 29 / 190 ms, 100 users saturate (41.0 checks/s, 27.7% would fail open); 4 workers 10 / 50 / 100 users p95 22 / 33 / 71 ms, 65.1 checks/s, 0 errors, 0% fail-open (`docs/results_load.md`) |
 | SHAP stability | `ml/evaluation/shap_stability.py` | SHAP exact; top-3 reasons overlap 0.85-0.87 across seeds; full model stable to +-5% amounts |
@@ -291,9 +291,10 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
    memory grow by ~0.3 MB per request; it now runs in one dedicated thread (flat over all 4,998 test transactions).
 7. **Parser (v3, 10 Dec 2026):** lakh / crore amounts, "postpaid" read as a debit, Hinglish / Devanagari debit and
    credit wording, bill receipts and bare website links are fixed. Still open: some urgency wording ("expire
-   tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests, and no fully blind
-   set for v3 (a new one written by Ritesh or Pareekshit would give an honest number). Parser `txn_type` decides
-   pre/post-payment advice.
+   tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests. The second blind set
+   (11 Dec 2026, 30 SMS by Ritesh) confirms this: all five fields 0.50; the misses are txn_type on AutoPay mandates,
+   refunds, card spends and scam offers, and urgency wording (recall 0.29). Left unfixed so that the blind number
+   stays honest; fixing it needs a third blind set afterwards. Parser `txn_type` decides pre/post-payment advice.
 8. **Text model is amount-sensitive** (+-5% amount changes its band on 10.8% of flagged checks); v3 SMS-only (A)
    PR-AUC is 0.636 (5 seeds; the old 3-seed number was 0.629).
 9. **Payee reputation** is shown as a warning but is not a model feature yet.
@@ -325,6 +326,7 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 
 | Who | What |
 |---|---|
-| Aditi | evaluate the parser on the new blind set `data/eval/sms_parser_blind2.csv` (30 SMS: other banks and wallets, UPI AutoPay / mandates, refunds, new urgency wording, Devanagari Hindi and Hinglish, scams; written without looking at the parser); check the Hindi advice wording |
-| Ritesh | finish the real-phone rows still open (demo QR codes, background SMS, a real collect request and its notification wording, PhonePe / Paytm; `docs/android_app.md`); team agreement on the numbers; final paper merge (`docs/paper/paper_draft.md`) |
-| Pareekshit | review the graph parts of `docs/paper/paper_draft.md` |
+| Aditi | done: blind2 parser evaluation (all five fields 0.50, `docs/results_parser.md` section 1c); Hindi advice reviewed, 3 phrases made more natural (a native speaker's read before the demo is still welcome) |
+| Ritesh | finish the real-phone rows still open (demo QR codes, background SMS, a real collect request and its notification wording, PhonePe / Paytm; `docs/android_app.md`); these need the phone |
+| Pareekshit | done 11 Dec 2026: graph method and results sections of `paper_draft.md` checked against the result files, all numbers match (SHAP stability now labelled as v2) |
+| Team | paper: references now have pages and DOIs (Crossref, 11 Dec 2026; [11] still needs its pages); AI-use disclosure drafted, confirm it; ask Dr. Swati Singal whether the guides are co-authors; **final 6-page IEEE paper done (11 Dec 2026): `docs/paper/paper_final.md` -> `paper_final_ieee.docx/.pdf`, 5-seed numbers, Android, load test and real Redis/MongoDB included, written in past tense / present perfect; e-mail copy in the team's `paper\Final` folder.** Everything about the project in one file: `PROJECT_GUIDE.md`. Demo: 4 workers need ~3.5 GB, use 2 on an 8 GB laptop (README demo checklist) |
