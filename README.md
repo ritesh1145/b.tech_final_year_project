@@ -12,7 +12,9 @@ caller pretending to be the bank. This system checks a payment **before the user
 - gives advice for that type and stage (before / after payment) in English and Hindi;
 - stores every check and the user's feedback in MongoDB for review and retraining;
 - works like a real website and app: sign-in accounts with roles (user / analyst / admin), the dashboard served by
-  the backend, and an Android app that checks payments and opens the same dashboard.
+  the backend, and an Android app that checks payments and opens the same dashboard;
+- checks a pasted or received SMS with a message-level scam model (SMS checker v2) that leaves genuine bank alerts
+  and OTP messages Low.
 
 It only advises. It never touches money, PINs or bank systems. The data is synthetic, so the scores describe a
 prototype, not a production system.
@@ -132,10 +134,23 @@ On the first visit, **Create an account**. The first account on a new database b
   (`SESSION_DAYS`), ended at sign-out, password change (other devices) or when an admin disables the account.
   5 wrong passwords lock the email for 15 minutes. "Delete my account and data" removes the account and every check.
 - Set your **UPI user id** (demo users U0001-U1000) under *My account*: pre-payment checks use its history.
+- **See the data:** MongoDB Compass (`winget install --id MongoDB.Compass.Community -e`) -> connect to
+  `mongodb://localhost:27017` -> database `upi_fraud` (it appears after the first saved check or account).
 - The offline experiment scripts switch sign-in off for their own runs (`AUTH=off`); never use `AUTH=off` for a demo
   that others can reach.
 - Tested on 11 Dec 2026: 20 access rules in an API test (own checks only, analyst pages refused to users, lockout,
   old token refused after sign-out, delete removes every record) and a browser run against the real MongoDB.
+
+### If something does not start
+| Symptom | Fix |
+|---|---|
+| `No module named uvicorn` | run Python from the project: `..\venv312\Scripts\python.exe -m uvicorn ...` (plain `python` may be another version) |
+| `/api/health` shows `storage: memory` | MongoDB was not running when the backend started: check `Get-Service MongoDB`, then restart the backend |
+| phone cannot connect | start the backend with `--host 0.0.0.0`, allow it in Windows Firewall, same Wi-Fi, use the laptop's IP from `ipconfig` |
+| page looks old on port 8000 | run `npm run build` in `frontend/` again |
+
+Online hosting without the laptop was tried and not used (free plans too small for the graph model);
+details in `PROJECT_GUIDE.md`, section 25.
 
 ### On a phone (Android app + dashboard)
 1. Build the dashboard once: `npm run build` in `frontend/` (the backend then serves it at http://<laptop-ip>:8000/).

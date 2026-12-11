@@ -28,6 +28,10 @@ also sends the UPI user id and device id to the account (`POST /api/auth/me`), b
 user's payments as their own UPI user id. Background SMS and collect-request checks run only when signed in.
 Not yet tested on a phone (the APK built on 11 Dec 2026).
 
+Every check is scored on the server, so changes to the models (for example the SMS checker v2, 11 Dec 2026),
+rules, advice and dashboard reach the installed app once the backend restarts; only changes in `android/` need a
+new APK.
+
 ## Build
 Android Studio: open the `android/` folder and press Run. From a terminal, Gradle 8.14 needs **Java 17** (Android
 Studio's own Java 25 is too new for it). A portable Temurin JDK 17 is unpacked in `android/.jdk` (git-ignored):

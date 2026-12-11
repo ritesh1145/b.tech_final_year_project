@@ -20,7 +20,94 @@ For the shorter run guide see the [README](README.md); for the per-phase status 
 
 ---
 
+## 0. Read this first: the whole project on one page
+
+This section is written so that a reader who knows nothing about the project (a teacher, an examiner, a new team
+member or an AI assistant) gets the full picture. The numbered sections after it give the details.
+
+**What PayShield is.** A system that warns a UPI user that a payment looks like fraud **before** they enter their
+UPI PIN, explains why in plain English or Hindi, names the kind of scam and says what to do. It only advises: it
+never moves money, never sees the PIN and never blocks a payment.
+
+**Why it is needed.** Most UPI fraud is not hacking. The real user is tricked (fake "enter PIN to receive money"
+requests, fake KYC SMS, swapped shop QR codes, fake investment schemes) and approves the payment. The money then
+passes through "mule" accounts. Since the payment is genuine from the bank's point of view, the only useful moment
+to warn is just before the PIN.
+
+**How it decides.** Each check combines three kinds of information:
+1. the payment itself (amount, time, payee name, how it was started: QR, link, collect request, typed);
+2. the user's own past behaviour (is this amount or this payee unusual for them?);
+3. the network around the payee (how many different people paid this account recently, does it forward the money
+   at once, is one phone used by many accounts?).
+
+An **XGBoost** model (gradient-boosted decision trees) scores these features. A **GraphSAGE** model (a graph neural
+network) scores the network of users, payee accounts and devices. The two scores are averaged with a fixed weight
+(70/30 for pre-payment checks). The result is mapped to **Low / Medium / High** risk. **SHAP** turns the score into
+the top reasons ("6 different people paid this payee in 24 h"), a set of rules and a classifier name the fraud
+type (C1-C9, section 5.4) and a playbook gives advice for that type.
+
+**One check, end to end (real output, 11 Dec 2026).** Demo user U0120 is about to pay Rs 48,000 through a payment
+link to `rahul.9131@ybl`, an account they never paid before. The phone app (or dashboard form) sends this to
+`POST /api/precheck`. The answer (model `xgb-precheck-v2+graphsage`, XGBoost fused with GraphSAGE) is **High, 86%**,
+fraud type **C8 Mule network** (second guess C6 Account takeover). The top reasons from SHAP are "Amount Rs 48,000",
+"Unusual time for you (12.7 h from your usual hour)" and "Nobody has paid this payee before". The advice explains
+the mule pattern, and the buttons are *Cancel payment* and *Report this UPI ID*, with the same advice in Hindi.
+Typical time for such a check is under 10 ms at the API (p95 9.4 ms, section 13). The check is stored in MongoDB
+with the user's account and appears on the analysts' Live alerts page.
+
+**The parts.**
+| Part | Technology | Role |
+|---|---|---|
+| Data | Python simulator (`ml/generate_v3.py`) | 30,000 synthetic UPI payments of 1,000 users over 180 days with nine fraud types (no public UPI dataset has SMS, history and a network together) |
+| Models | XGBoost, PyTorch Geometric (GraphSAGE), SHAP | scoring, graph scoring, explanations; an extra XGBoost model judges SMS text (SMS checker v2) |
+| Backend | FastAPI (Python 3.12) | API for checks, history, accounts; serves the dashboard; port 8000 |
+| Live features | Redis (or in-memory fakeredis) | keeps each user's and payee's running history so a check uses exactly the features the model was trained on |
+| Database | MongoDB 9.0 (Windows service on the laptop) | accounts, every check with its explanation, feedback; raw SMS deleted after 7 days |
+| Dashboard | React + Vite | sign in, analyse a payment or SMS, live alerts, history, review queue, graph view, trends, accounts |
+| Phone app | Android, Kotlin | checks UPI QR codes and payment links before the payment app opens; checks bank SMS and collect requests in the background |
+| Paper | IEEE two-column, 6 pages | for INDIACom-2027 (`docs/paper/`) |
+
+**Main results** (main dataset v3, time-ordered split: trained on days 0-119, tested on the unseen days 150-179,
+mean of 5 random seeds; details in section 12).
+| Question | Answer |
+|---|---|
+| Does user history help? | PR-AUC 0.636 (payment and SMS only) → 0.702 (+history) |
+| Do graph features help? | → 0.753 (+graph features) |
+| Does GraphSAGE add more? | → **0.763** fused (F1 0.777) |
+| How good is the check before paying (no SMS yet)? | PR-AUC **0.722** fused; at High: recall 0.666, precision 0.766 |
+| Is it fast enough? | pre-payment API p95 **9.4 ms** (target < 200 ms) |
+| Does the live system compute the same features as training? | **0 mismatches** in 450,000 feature comparisons |
+| Do the graph explanations point at the real mule ring? | precision@3 **0.683** vs 0.342 for random edges |
+| Does the SMS checker leave genuine SMS alone? | SMS checker v2 flags **2.9%** of safe SMS from another generator (old model 66.6%) |
+
+PR-AUC (area under the precision-recall curve) is the main metric because fraud is rare (about 7.5% of test
+payments). Lower numbers on v3 than on v2 are expected: v3 was made deliberately harder (hard negatives, 2% wrong
+labels, mule accounts with ordinary names), and the best single hand-written rule scores F1 only 0.222 on it.
+
+**What is real and what is not.** The payments and SMS are simulated, so the scores are not production estimates;
+the claim is the relative gain from history, graph features and GraphSAGE. The software is real and was tested end
+to end: the app on a real phone (OPPO A78, Android 15), the database and Redis on real servers, load with up to 100
+simulated phones. The SMS checker has so far been tested only on generated messages.
+
+**Current state (11 Dec 2026).** Everything is built and documented; all experiments are run over 5 seeds; the
+paper is written (6 pages). The system runs on the laptop; phones connect over the same Wi-Fi (online hosting was
+tried and dropped, section 25). Open items are in section 21: test the sign-in APK on a phone, test the SMS checker
+on real labelled SMS, confirm authorship with the guide before submitting.
+
+**How to read the rest.** Sections 1-3: idea and team. 4: history of the work. 5-8: data, features, models,
+explanations. 9-11: the software. 12-14: every experiment and number. 15-18: run, rebuild, demo, configure.
+19-21: paper, limitations, open items. 22: viva questions. 23: glossary of every technical term. 24-25: the latest
+work and the hosting decision.
+
+**Conventions.** Every number comes from a result file in `docs/` produced by a script in the repo; nothing was
+estimated by hand. "v3" is the main dataset (`config_v3.yaml`), and the backend uses it by default. Dates are in
+2026. "Medium+" means Medium or High. "Seed" means one full run with a different random start; results are the mean
+of seeds 42-46. File paths are relative to the repository root.
+
+---
+
 ## Contents
+0. Read this first: the whole project on one page
 1. The problem and the idea
 2. Research question, objectives and contributions
 3. Team, roles and guides
@@ -44,6 +131,8 @@ For the shorter run guide see the [README](README.md); for the per-phase status 
 21. What is still open
 22. Viva preparation: likely questions and answers
 23. Glossary
+24. Latest work in one place (11 Dec 2026): what was added, how to use it, what is left
+25. Running it online: what was tried and why it was not deployed
 
 ---
 
@@ -120,7 +209,7 @@ confirm with the guide before submission.
 
 ## 4. Timeline of the work
 
-65 commits from 22 Sep 2026 to 11 Dec 2026. Pull requests #1-#21 went into `ritesh1145/b.tech_final_year_project`.
+70 commits from 22 Sep 2026 to 11 Dec 2026. Pull requests #1-#21 went into `ritesh1145/b.tech_final_year_project`.
 
 | Date | Who | What happened |
 |---|---|---|
@@ -141,8 +230,9 @@ confirm with the guide before submission.
 | 11 Dec | Ritesh | Android fixes and **real-phone test (OPPO A78, Android 15)**, **real MongoDB/Redis runs**, agreed numbers, paper draft (b275068) |
 | 11 Dec | Aditi (for the team) | blind2 parser evaluation, 3 Hindi fixes, references with DOIs, AI-use disclosure, demo rehearsal, **6-page IEEE paper**, this guide |
 | 11 Dec | Aditi | dashboard restyle (muted navy, PayShield brand); **backend serves the built dashboard**, phone layout, **dashboard inside the Android app**; APK built with a portable JDK 17 |
-| 11 Dec | Aditi | **SMS checker v2**: realistic bank / scam SMS corpus, message-level labels, new features, safe-message rule; deployed in `/api/analyze-sms` |
 | 11 Dec | Aditi | **accounts and sign-in** (Argon2id, revocable tokens, roles user / analyst / admin, lockout, delete account), every check linked to its account, **MongoDB 9.0 installed on the laptop as a Windows service**, sign-in, account and users pages, sign-in screen in the app |
+| 11 Dec | Aditi | **SMS checker v2**: realistic bank / scam SMS corpus, message-level labels, new features, safe-message rule; deployed in `/api/analyze-sms` |
+| 11 Dec | Aditi | online hosting tried (Hugging Face Space, Render) and dropped; see section 25 |
 
 **Phases (guide's 10-phase plan):** 0 setup, 1 dataset, 2 baselines, 3 features + Redis, 4 XGBoost + SHAP + API,
 5 fraud types + advice, 6 storage + feedback, 7 dashboard + Android, 8 GraphSAGE + fusion, 9 retraining loop,
@@ -222,7 +312,9 @@ Total 36 (v2) / 37 (v3).
 
 **Feature sets per model**
 - Full-context model: A+B+C (all).
-- Text-only model: 10 features from a pasted SMS.
+- Text-only model: 10 features from a pasted SMS (older model; still used inside fraud-type detection).
+- SMS checker v2: 33 features describing the message itself (bank reference, OTP warning, link type, "PIN to
+  receive", prize or job wording, sender type), section 12.11. Used by `POST /api/analyze-sms`.
 - Pre-payment model: 26 (v2) / 31 (v3) features known before paying (amount, time, app, payee name, channel and the
   live B and C features). No SMS, because the SMS only exists after the payment.
 
@@ -234,7 +326,8 @@ Total 36 (v2) / 37 (v3).
 | Mode | File | Used by |
 |---|---|---|
 | full context | `ml/models/v3/xgb_abc.joblib` | `GET /api/analyze-txn/{id}` (replay a test transaction) |
-| text only | `xgb_text.joblib` | `POST /api/analyze-sms` |
+| text only | `xgb_text.joblib` | older SMS model; its features still feed the fraud-type step |
+| SMS checker v2 | `xgb_sms_v2.joblib` | `POST /api/analyze-sms` (is the message itself a scam), section 12.11 |
 | pre-payment | `xgb_precheck.joblib` | `POST /api/precheck` (phone app and dashboard form) |
 
 **Tuned settings** (chosen on validation PR-AUC by `ml/tune_xgb.py`; a setting was adopted only if its gain beat
@@ -311,7 +404,7 @@ model feature.
 ```
 Input:       payment intent (QR / link / collect / typed)  |  transaction SMS  |  transaction stream
 Processing:  payment data | SMS parser | Redis feature store (live history + graph counters) | temporal graph
-Risk:        calibrated XGBoost (precheck / SMS-only / full)  +  GraphSAGE embeddings -> fusion
+Risk:        calibrated XGBoost (precheck / full) + GraphSAGE embeddings -> fusion; SMS checker v2 for SMS text
 Explanation: SHAP sentences, evidence subgraph, edge importance, fraud type C1-C9, advice EN/HI
 Output:      risk card before the PIN | storage + feedback (hashed ids, 7-day SMS) | dashboard + live alerts
 Access:      accounts and sign-in (roles user / analyst / admin) in front of every endpoint
@@ -331,7 +424,7 @@ input -> features (parser / Redis feature store / features.csv)
 |---|---|---|
 | GET | `/api/health` | models, config, storage, feature store, graph score, graph importance status |
 | POST | `/api/precheck` | check a payment before paying (user, payee VPA, amount, channel, app, device, optional message, optional timestamp) |
-| POST | `/api/analyze-sms` | score a pasted SMS (text-only model) |
+| POST | `/api/analyze-sms` | check a pasted or received SMS (SMS checker v2, `xgb-sms-v2`) |
 | GET | `/api/samples`, `/api/analyze-txn/{txn_id}` | list and replay test-period transactions (full model + graph evidence) |
 | GET | `/api/graph-importance/{txn_id}` | GraphSAGE edge importance on request |
 | POST | `/api/feedback`, `/api/report-vpa` | label a check; report a payee |
@@ -433,6 +526,12 @@ Package `com.payshield.app`, Android 7.0+.
 - Build: Gradle needs Java 17 (Android Studio's own Java 25 is too new); a portable JDK 17 sits in `android/.jdk`
   (git-ignored). The APK (about 8 MB) was copied to the Desktop as `PayShield.apk`. The sign-in build is not yet
   tested on a phone.
+- **What needs a new APK and what does not:** every check (SMS, payment, QR) is scored on the server, so model,
+  rule, advice and dashboard changes reach the app as soon as the backend restarts (and `npm run build` for the
+  dashboard). Only changes in `android/` (screens, permissions, the app's own logic) need a rebuilt APK.
+- **Phone setup:** phone and laptop on the same Wi-Fi; backend started with `--host 0.0.0.0` (a backend on
+  `127.0.0.1` cannot be reached from the phone); Windows Firewall must allow Python; on the sign-in screen the
+  server is `http://<laptop Wi-Fi IP>:8000` (`ipconfig` shows it; it can change when the laptop reconnects).
 
 ---
 
@@ -629,6 +728,22 @@ result files and the deployed models). **Paper Word file:** `node docs/paper/mak
    QR codes; open the dashboard from the app; stop the backend once to show "Couldn't verify this payment".
 6. Optional: show roles by signing in as a normal user in a second browser (only Analyze, History, My account).
 
+**Looking at the database:** install MongoDB Compass (`winget install --id MongoDB.Compass.Community -e`), connect
+to `mongodb://localhost:27017` and open the `upi_fraud` database: `users` (accounts, password only as
+`$argon2id$...`), `sessions`, `predictions` (every check with its account), `explanations`, `feedback`, `raw_sms`
+(deleted after 7 days), `entities` (payee reputation), `login_attempts`. The database appears only after the
+backend has saved something into it.
+
+**Problems met while setting up (11 Dec 2026) and their fixes:**
+| Symptom | Cause | Fix |
+|---|---|---|
+| `No module named uvicorn` | `python` started Python 3.14, not the project's 3.12 | always run `..\venv312\Scripts\python.exe -m uvicorn ...` |
+| `/api/health` shows `storage: memory`, "MongoDB not reachable" | the backend (with `--reload`) started before MongoDB was installed | restart the backend once |
+| `upi_fraud` missing in Compass | nothing saved yet | create an account and run a check, then Refresh |
+| phone cannot connect | backend listening on `127.0.0.1` | start with `--host 0.0.0.0`, allow the firewall |
+| `hash_salt: default (set HASH_SALT!)` in health | no own salt set | `$env:HASH_SALT="<long secret>"` before starting (fine for the demo) |
+| Gradle fails with "25.0.x" | Android Studio's Java 25 is too new | `$env:JAVA_HOME` = the JDK 17 in `android/.jdk` |
+
 ---
 
 ## 16. Repository map
@@ -683,7 +798,9 @@ docker-compose.yml  MongoDB 7.0 + Redis 7.4
 ## 19. The research paper
 - Final 6-page IEEE version: [`docs/paper/paper_final.md`](docs/paper/paper_final.md) →
   [`paper_final_ieee.docx`](docs/paper/paper_final_ieee.docx) / [`.pdf`](docs/paper/paper_final_ieee.pdf). The copy with author e-mails is
-  in the team's `paper\Final` folder (`UPI_Fraud_Detection_Paper_FINAL_v3_6pages.docx/.pdf; v3 adds accounts and the database in Section IV-E`).
+  in the team's `paper\Final` folder (`UPI_Fraud_Detection_Paper_FINAL_v3_6pages.docx/.pdf`). v3 adds accounts and the database to Section IV-E and,
+  in Limitations, one sentence on the SMS checker v2 (2.9% of safe seed_2500 SMS flagged against 66.6%, generated
+  messages only); the older `..._v2_6pages` files are kept. Every change was checked in Word: still 6 pages.
 - Structure: I Introduction, II Related Work, III Dataset Construction (Table I), IV Proposed Method (Fig. 1,
   Eq. 1 fusion, Eq. 2 reputation), V Experimental Setup, VI Results and Discussion (Tables II-IV, Fig. 2-5),
   VII Limitations, VIII Conclusion and Future Scope, 29 references.
@@ -717,6 +834,10 @@ docker-compose.yml  MongoDB 7.0 + Redis 7.4
     changes the password while signed in). The backend runs on plain HTTP on the local network, so tokens are only
     as safe as that network; a public deployment needs HTTPS.
 12. Deleting an account does not clear its UPI user's Redis feature history (same as 7a).
+13. Advice text is chosen per fraud type, not per reason. In the demo "Large payment to a stranger" (C8) the advice
+    says the payee "received money from many different people recently", while the SHAP reasons say nobody has
+    paid this payee before (found while writing section 0, 11 Dec 2026). Advice that adapts to the actual reasons
+    would fix this.
 
 ---
 
@@ -774,6 +895,10 @@ a random token; the server keeps only its SHA-256 hash, so a stolen database can
 request carries the token; FastAPI dependencies check the role (user / analyst / admin). Users see only their own
 checks; 5 wrong passwords lock the e-mail for 15 minutes.
 
+**Can it run online, without the laptop?** Yes on a host with about 1 GB of memory; with the graph model the
+backend used about 630 MB on the laptop. Free plans with 512 MB (Render) were too small and Hugging Face now charges
+for Docker Spaces, so for the project it runs on the laptop and phones connect over Wi-Fi (section 25).
+
 **Why tokens in MongoDB and not JWT?** A stored session can be revoked at once (sign-out, password change, disabled
 account); a JWT stays valid until it expires.
 
@@ -806,4 +931,75 @@ templates it never saw: false alarms fell from 79.1% to 6.3%.
 | Fail-open | if the check cannot answer in time, the user can still pay |
 | Feature parity | live features equal the offline training features |
 | PSI | population stability index, a drift measure |
-| p95 | 95th-percentile latency |
+| p95 | 95th-percentile latency: 95% of checks were faster than this |
+| Precision / recall / F1 | share of alerts that were really fraud / share of fraud that was alerted / their harmonic mean |
+| precision@k | share of real fraud among the k highest-scored checks (an analyst's review queue) |
+| Ablation | removing one group of features to measure what it adds |
+| Time-ordered split | train on earlier days, test on later days, as in real use (no random shuffling) |
+| Seed | one full run with a different random start; results are the mean of 5 seeds (42-46) |
+| Hard negative | a genuine payment that looks suspicious (refund, salary, scary payee name) |
+| Label noise | labels deliberately flipped (2% in v3) to mimic wrong reports |
+| XGBoost | gradient-boosted decision trees; the main scoring model |
+| Calibration (isotonic) | maps raw model scores to probabilities that match observed fraud rates |
+| Risk band | Low / Medium / High from calibrated thresholds; Medium+ = Medium or High; Critical = High after payment |
+| Pre-payment check (precheck) | a check made before the PIN, without any SMS (`POST /api/precheck`) |
+| Replay | re-scoring a stored test transaction in the dashboard (`/api/analyze-txn/{id}`) |
+| Feature store | live per-user and per-payee counters (Redis) read before and updated after each check |
+| fakeredis | an in-memory stand-in for Redis used when no Redis server runs |
+| Embedding | a vector GraphSAGE learns for each user, payee account and device |
+| Edge importance | which payment links most changed the GraphSAGE score (gradient saliency) |
+| Evidence subgraph | the payee's earlier payers and shared-device accounts shown as proof |
+| C1-C9 | the nine fraud types (section 5.4) |
+| Playbook | the advice text per fraud type and stage, English and Hindi |
+| seed_2500 | 2,500 records from the first (v1) dataset, turned into SMS; used only for testing |
+| SMS checker v2 | the model that judges whether an SMS itself is a scam (section 12.11) |
+| Argon2id | a slow, salted password-hashing method; passwords are never stored in plain form |
+| Token | random string given at sign-in and sent with each request; stored only as a SHA-256 hash |
+| Role | user / analyst / admin; decides which pages and API calls an account may use |
+| TTL index | MongoDB deletes documents automatically after a set time (raw SMS after 7 days) |
+| WebSocket | a connection that stays open so the server can push live alerts |
+| APK | the installable Android app file |
+
+---
+
+## 24. Latest work in one place (11 Dec 2026)
+| Area | What was added | Where | Checked how |
+|---|---|---|---|
+| Paper | 6-page IEEE version in the team's writing style; later one sentence each on accounts and the SMS fix | `docs/paper/`, `paper\Final\..._v3_6pages` | Word page count 6 after each change |
+| Guide and docs | this guide; README, status, storage, dashboard, Android and precheck docs | repo root, `docs/` | read through; stale lines searched |
+| Dashboard look | muted navy theme (no neon), shield logo, step cards, risk meter, phone layout | `frontend/src` | all pages in the browser, no console errors |
+| Dashboard in the app | backend serves the built dashboard on port 8000; Open dashboard in the app | `backend/main.py`, `DashboardActivity.kt` | phone-size browser run; APK built |
+| APK | `PayShield.apk` on the Desktop | `android/` | build successful (not yet installed with sign-in) |
+| Database | MongoDB 9.0.9 as a Windows service; data kept across restarts | `backend/services/storage.py` | health shows `mongodb`; records seen in the database |
+| Accounts | sign-in, roles user / analyst / admin, Argon2id, revocable tokens, lockout, delete account; Sign in, My account, Users pages; sign-in screen in the app | `backend/services/auth.py`, `frontend/src/pages`, `LoginActivity.kt` | 20 access rules in an API test; browser run on real MongoDB |
+| SMS checker v2 | message-level scam model, 33 features, 4,812-SMS realistic corpus, safe-message rule | `ml/sms/`, `docs/results_sms_v2.md` | 5 seeds on 4 test sets (section 12.11) |
+| Online hosting | tried and dropped (section 25) | - | - |
+
+**How to use it now:** start MongoDB (automatic), run the backend with `venv312`, open http://localhost:8000,
+sign in (first account = admin), set your UPI user id under *My account*. For the phone: backend with
+`--host 0.0.0.0`, same Wi-Fi, install `PayShield.apk`, sign in with `http://<laptop IP>:8000`.
+
+**Left to do:** see section 21 (sign-in APK on a phone, real labelled SMS for the SMS checker, its two weak message
+types, authorship and AI disclosure before submission).
+
+---
+
+## 25. Running it online: what was tried (11 Dec 2026)
+The goal was to use the app without the laptop. Findings, so the team does not repeat them:
+- **Vercel:** not possible for the backend. Its Python functions have a size limit far below torch + XGBoost + SHAP,
+  and they cannot keep the in-memory feature store or the live-alerts WebSocket. It could host only the dashboard
+  pages, which the backend already serves.
+- **Hugging Face Spaces:** creating a Docker Space on a free account was refused with "402 Payment Required ...
+  hosting Gradio and Docker Spaces on free cpu-basic requires a PRO subscription".
+- **Render free plan (512 MB):** too small with the graph model. Measured on the laptop (Windows, one process,
+  after the feature store and one check): about 630 MB private memory with GraphSAGE (torch), about 180-220 MB
+  without it. (Section 13 gives 0.45 GB for one worker from the load test; that was the working set seen by the
+  operating system, while 630 MB is private memory after loading everything, a stricter measure.) The team decided
+  to keep the graph model, so Render free was dropped. Linux may use somewhat less
+  memory than Windows; this was not measured.
+- Options that would fit (not tried): Azure for Students credit, Google Cloud Run (needs a card for
+  verification), Hugging Face PRO (paid), a paid Render plan with more memory. MongoDB Atlas (free M0) would hold
+  the data in each case.
+- **Decision:** not deployed. All deployment files were removed; the project runs on the laptop, and phones
+  connect over the same Wi-Fi.
+

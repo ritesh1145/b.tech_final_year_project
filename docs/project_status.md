@@ -1,4 +1,4 @@
-# Project status - full review (10 December 2026, week 14 of ~24; first written 1 November 2026; accounts added 11 December 2026)
+# Project status - full review (10 December 2026, week 14 of ~24; first written 1 November 2026; accounts and SMS checker v2 added 11 December 2026)
 
 **Explainable Temporal-Graph-Based UPI Fraud Detection with Real-Time Pre-Payment Risk Advisory**
 Team: Ritesh Singh, Aditi Yadav, Pareekshit Singh. B.Tech final-year project.
@@ -342,6 +342,9 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 | Who | What |
 |---|---|
 | Aditi | done: blind2 parser evaluation (all five fields 0.50, `docs/results_parser.md` section 1c); Hindi advice reviewed, 3 phrases made more natural (a native speaker's read before the demo is still welcome) |
+| Aditi / Ritesh | install the sign-in APK (`PayShield.apk`) on a phone and repeat the foreground checks signed in |
+| Team | collect 50-100 real bank / UPI SMS each (masked), label safe / scam, run them through the SMS checker v2 (`docs/results_sms_v2.md`) |
+| Team | (decided 11 Dec 2026) no online hosting: free plans were too small for the graph model (~630 MB measured on the laptop); see `PROJECT_GUIDE.md` section 25 |
 | Ritesh | finish the real-phone rows still open (demo QR codes, background SMS, a real collect request and its notification wording, PhonePe / Paytm; `docs/android_app.md`); these need the phone |
 | Pareekshit | done 11 Dec 2026: graph method and results sections of `paper_draft.md` checked against the result files, all numbers match (SHAP stability now labelled as v2) |
 | Team | paper: references now have pages and DOIs (Crossref, 11 Dec 2026; [11] still needs its pages); AI-use disclosure drafted, confirm it; ask Dr. Swati Singal whether the guides are co-authors; **final 6-page IEEE paper done (11 Dec 2026): `docs/paper/paper_final.md` -> `paper_final_ieee.docx/.pdf`, 5-seed numbers, Android, load test and real Redis/MongoDB included, written in past tense / present perfect; e-mail copy in the team's `paper\Final` folder.** Everything about the project in one file: `PROJECT_GUIDE.md`. Demo: 4 workers need ~3.5 GB, use 2 on an 8 GB laptop (README demo checklist) |
