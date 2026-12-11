@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ALERTS_WS_URL, getHistory, getHistoryItem } from "../services/api";
+import { alertsWsUrl, getHistory, getHistoryItem } from "../services/api";
 import CaseModal from "../components/CaseModal";
 import { BAND_COLORS, CATEGORIES, bandOf, fmtTime, payeeOf } from "../constants";
 
@@ -43,7 +43,7 @@ export default function Alerts() {
     let ws, timer, stopped = false;
     const connect = () => {
       setStatus((s) => (s === "connected" ? "reconnecting" : s));
-      ws = new WebSocket(ALERTS_WS_URL);
+      ws = new WebSocket(alertsWsUrl());
       ws.onopen = () => { live.current = true; setStatus("connected"); poll(true); };
       ws.onmessage = (ev) => { try { merge([JSON.parse(ev.data)], true); } catch { /* ignore bad message */ } };
       ws.onclose = () => {

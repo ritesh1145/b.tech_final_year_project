@@ -92,13 +92,17 @@ export default function RiskCard({ result, onSaved }) {
   const gt = result.ground_truth;
 
   return (
-    <div className="card">
-      <div className="score" style={{ color }}>
-        {(result.risk_score * 100).toFixed(0)}%
-        <span className="band" style={{ background: color }}>{result.risk_band} risk</span>
-        {critical && <span className="band" style={{ background: COLORS.Critical }}>Critical: money already sent</span>}
+    <div className="card risk-card" style={{ "--risk": color, "--pct": Math.round(result.risk_score * 100) }}>
+      <div className="risk-top">
+        <div className="meter"><b>{(result.risk_score * 100).toFixed(0)}%</b></div>
+        <div>
+          <div className="score" style={{ color }}>
+            {result.risk_band} risk
+            {critical && <span className="band" style={{ background: COLORS.Critical }}>Critical: money already sent</span>}
+          </div>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>{MODE[result.mode] || result.mode}</p>
+        </div>
       </div>
-      <p className="small muted">{MODE[result.mode] || result.mode}</p>
 
       {gt && (
         <p className="truth">

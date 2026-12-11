@@ -1,6 +1,7 @@
 # Explainable Temporal-Graph-Based UPI Fraud Detection with Real-Time Pre-Payment Risk Advisory
 
-B.Tech final-year project - Ritesh Singh, Aditi Yadav, Pareekshit Singh.
+B.Tech final-year project - Ritesh Singh, Aditi Yadav, Pareekshit Singh. Guide: Dr. Swati Singal; co-guide: Dr. Shelja Sharma
+(Sharda University).
 
 Most UPI fraud tricks the user into approving the payment themselves: a fake collect request, a phishing SMS, a
 caller pretending to be the bank. This system checks a payment **before the user enters the PIN** and:
@@ -9,12 +10,21 @@ caller pretending to be the bank. This system checks a payment **before the user
 - explains the score in plain words (SHAP) and shows the suspicious accounts around the payee (graph evidence);
 - names the fraud type (C1-C9, e.g. collect-request scam, account takeover, mule network);
 - gives advice for that type and stage (before / after payment) in English and Hindi;
-- stores every check and the user's feedback for review and retraining.
+- stores every check and the user's feedback in MongoDB for review and retraining;
+- works like a real website and app: sign-in accounts with roles (user / analyst / admin), the dashboard served by
+  the backend, and an Android app that checks payments and opens the same dashboard;
+- checks a pasted or received SMS with a message-level scam model (SMS checker v2) that leaves genuine bank alerts
+  and OTP messages Low.
 
 It only advises. It never touches money, PINs or bank systems. The data is synthetic, so the scores describe a
 prototype, not a production system.
 
 ![Risk card for a replayed transaction](docs/images/demo_full_context.png)
+
+**Everything about the project in one file** (idea, datasets, features, models, every experiment and number, how to
+run and demo, timeline, known issues, viva questions): [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md).
+
+**Research paper (6 pages, IEEE two-column):** [`docs/paper/paper_final_ieee.pdf`](docs/paper/paper_final_ieee.pdf).
 
 **Full project status, results and next steps:** [`docs/project_status.md`](docs/project_status.md).
 
@@ -48,14 +58,20 @@ goes from 0.706 to 0.722 with the fusion; on v2 validation picks w = 1.0, so the
   no check over the app's 1.5 s fail-open limit.
 - Live features match the offline training features exactly (0 mismatches over 210,000 / 450,000 values, v2 / v3).
 - v3 (30k txns, 180 days, 2% label noise, all 9 fraud types) is deliberately harder than v2 (15k txns, 90 days).
-- Limitation: the SMS-only model does not carry over to SMS from another generator (seed_2500 set, v3 PR-AUC 0.654,
-  75.4% of legitimate SMS flagged; `docs/v3/results_seed2500.md`).
+- SMS parser on a blind set of 30 new formats (11 Dec 2026): amount, payee VPA and link 1.00, all five fields 0.50;
+  AutoPay mandates, refunds and new urgency wording are the weak spots (`docs/results_parser.md`, section 1c).
+- Limitation found: the first SMS-only model did not carry over to SMS from another generator (seed_2500 set, v3
+  PR-AUC 0.654, 75.4% of legitimate SMS flagged; `docs/v3/results_seed2500.md`), and real bank SMS such as OTPs and
+  large credits were flagged. **Fixed for the app (11 Dec 2026) by the SMS checker v2**, which judges whether the
+  message itself is a scam: safe SMS flagged on seed_2500 66.6% -> 2.9%, on unseen message templates 79.1% -> 6.3%,
+  scams caught 98.8% / 91.2% (message labels, 5 seeds, `docs/results_sms_v2.md`). Still tested on generated SMS only.
 
 ---
 
 ## How to run (Windows)
 
-You need **Python 3.12** and **Node.js 18+**. Run every command from the project folder unless it says otherwise.
+You need **Python 3.12**, **Node.js 18+** and **MongoDB** (optional but recommended: without it nothing is kept
+after the backend stops). Run every command from the project folder unless it says otherwise.
 
 ### 1. One-time setup
 ```powershell
@@ -63,7 +79,12 @@ py -3.12 -m venv venv312
 venv312\Scripts\python.exe -m pip install -r requirements.txt -r backend/requirements.txt httpx
 cd frontend
 npm install
+npm run build
 cd ..
+```
+MongoDB Community as a Windows service (once; accept the administrator prompt; it then starts with Windows):
+```powershell
+winget install --id MongoDB.Server -e
 ```
 Optional, for GraphSAGE edge importance in the graph view (large download):
 ```powershell
@@ -84,16 +105,64 @@ cd frontend
 npm run dev
 ```
 
-### 4. Open
+### 4. Open and sign in
 | URL | What |
 |---|---|
-| http://localhost:5173 | dashboard |
+| http://localhost:5173 | dashboard (development server, reloads on every change) |
+| http://localhost:8000 | the same dashboard served by the backend (the last `npm run build`; also used by phones and the app) |
 | http://127.0.0.1:8000/docs | interactive API docs (try every endpoint) |
 | http://127.0.0.1:8000/api/health | status of models, storage, feature store, graph importance |
 
 Stop with `Ctrl+C` in each terminal.
 
+On the first visit, **Create an account**. The first account on a new database becomes **admin**.
+
+### Accounts and database
+- **Database:** MongoDB Community 9.0 runs on the laptop as a Windows service (installed with
+  `winget install MongoDB.Server`; it starts with Windows). The backend uses it automatically
+  (`/api/health` -> `storage.backend` = `mongodb`); without it, data is kept in memory and lost on restart.
+- **Accounts:** sign in on the dashboard or in the app. The **first account created becomes admin**; later ones are
+  users. An admin gives the analyst role on the **Users** page.
+
+| Role | Can |
+|---|---|
+| user | check payments and SMS, see and label only their own checks, report payees, manage their account |
+| analyst | also every check: live alerts, review queue, graph view, trends, replays |
+| admin | also manage accounts (role, disable) |
+
+- Passwords are stored only as Argon2id hashes; sign-in tokens only as SHA-256 hashes, valid 30 days
+  (`SESSION_DAYS`), ended at sign-out, password change (other devices) or when an admin disables the account.
+  5 wrong passwords lock the email for 15 minutes. "Delete my account and data" removes the account and every check.
+- Set your **UPI user id** (demo users U0001-U1000) under *My account*: pre-payment checks use its history.
+- **See the data:** MongoDB Compass (`winget install --id MongoDB.Compass.Community -e`) -> connect to
+  `mongodb://localhost:27017` -> database `upi_fraud` (it appears after the first saved check or account).
+- The offline experiment scripts switch sign-in off for their own runs (`AUTH=off`); never use `AUTH=off` for a demo
+  that others can reach.
+- Tested on 11 Dec 2026: 20 access rules in an API test (own checks only, analyst pages refused to users, lockout,
+  old token refused after sign-out, delete removes every record) and a browser run against the real MongoDB.
+
+### If something does not start
+| Symptom | Fix |
+|---|---|
+| `No module named uvicorn` | run Python from the project: `..\venv312\Scripts\python.exe -m uvicorn ...` (plain `python` may be another version) |
+| `/api/health` shows `storage: memory` | MongoDB was not running when the backend started: check `Get-Service MongoDB`, then restart the backend |
+| phone cannot connect | start the backend with `--host 0.0.0.0`, allow it in Windows Firewall, same Wi-Fi, use the laptop's IP from `ipconfig` |
+| page looks old on port 8000 | run `npm run build` in `frontend/` again |
+
+Online hosting without the laptop was tried and not used (free plans too small for the graph model);
+details in `PROJECT_GUIDE.md`, section 25.
+
+### On a phone (Android app + dashboard)
+1. Build the dashboard once: `npm run build` in `frontend/` (the backend then serves it at http://<laptop-ip>:8000/).
+2. Start the backend for the network: `..\venv312\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000`
+   (from `backend/`; allow it in Windows Firewall). Phone and laptop on the same Wi-Fi.
+3. Build the APK (`docs/android_app.md`, needs Java 17) and install it on the phone. On the first screen enter the
+   server `http://<laptop-ip>:8000` and sign in or create an account. **Open dashboard** shows the full dashboard
+   inside the app, already signed in.
+
 ### 5. Demo (Analyze page)
+Sign in as an admin or analyst to see all three steps (a normal user sees steps 1 and 3 and checks as their own
+UPI user id).
 1. **Paste an SMS:** click *Example 1/2/3*, then *Analyze SMS* (text-only model).
 2. **Replay a transaction:** pick one from the dropdown (full model + graph evidence).
 3. **Check a payment before paying:** click *Refund collect request*, *Usual shop payment* or
@@ -103,23 +172,28 @@ Every check then shows up in *History*, Medium/High checks in *Live alerts* and 
 network in *Graph view*.
 
 ### 6. Demo checklist (before the presentation)
-1. `docker compose up -d` (optional: real MongoDB and Redis; without it the in-memory versions are used).
+1. Check that MongoDB runs: `Get-Service MongoDB` shows `Running`. (Docker alternative: `docker compose up -d`
+   for MongoDB and Redis; stop the MongoDB service first, both use port 27017.)
 2. Start the backend with 4 workers, as measured in the load test:
    `..\venv312\Scripts\python.exe -m uvicorn main:app --port 8000 --workers 4` (from `backend/`). With a real Redis,
    start it once with 1 worker until `/api/health` shows the feature store `ready`, then restart with 4 workers, so
    the history is loaded once and not by every worker at the same time.
+   **Memory:** each worker loads its own models, graph and feature store. In the 11 Dec 2026 rehearsal on a laptop
+   with 7.7 GB RAM, 4 workers took about 3.5 GB and nearly ran it out of memory; 1 worker used about 0.45 GB.
+   On a laptop with 8 GB, close other programs or use `--workers 2`.
 3. Open http://127.0.0.1:8000/api/health: `config` is `config_v3.yaml`, `feature_store` is `ready`, `graph_score`
-   is available and `storage` shows `mongodb` (or `memory` without Docker).
-4. Start the dashboard (`npm run dev` in `frontend/`) and open each page once: Analyze, Live alerts, History, Review
-   queue, Graph view, Trends & models. The browser console should show no errors.
+   is available, `storage` shows `mongodb` and `auth` shows `enabled: true`.
+4. Run `npm run build` in `frontend/` once, open http://localhost:8000, sign in with the admin account and open each
+   page once: Analyze, Live alerts, History, Review queue, Graph view, Trends & models, Users, My account. The
+   browser console should show no errors. To show roles, sign in on a second browser as a normal user.
 5. What to show on the Analyze page: one example SMS (SMS check), one replayed transaction (full context with
    graph evidence; then open its payee in *Graph view*), and the three pre-payment examples. The large payment to
    a stranger should come back High with a fraud type, three reasons and advice; it then appears in Live alerts.
-6. Android (optional): emulator or phone with the app's server address set to the laptop (for a phone, start the
+6. Android (optional): install `PayShield.apk`, sign in on the first screen with the server address set to the laptop (for a phone, start the
    backend with `--host 0.0.0.0` and enter the laptop's Wi-Fi IP; `docs/android_app.md`). Scan the demo QR codes
    from a screen: `docs/images/demo_qr_mule.png` and `demo_qr_fraud.png` (High), `demo_qr_safe.png` (Low).
    Then stop the backend once to show "Couldn't verify this payment".
-7. Afterwards: `docker compose down` (the data volume is kept).
+7. Afterwards: stop the backend. The MongoDB service keeps the data (accounts, checks, feedback).
 
 ### Options (set in terminal 1 before starting the backend)
 | Want | PowerShell |
@@ -127,11 +201,14 @@ network in *Graph view*.
 | Use dataset v2 instead of v3 (v3 is the default) | `$env:UPI_CONFIG="config.yaml"` |
 | Your own hashing secret for stored ids | `$env:HASH_SALT="any-long-secret"` |
 | Faster start without the feature store (precheck off) | `$env:FEATURE_STORE_PRELOAD="0"` |
+| No sign-in (experiments only) | `$env:AUTH="off"` |
+| Sign-in lasts N days (default 30) | `$env:SESSION_DAYS="7"` |
 | Turn off GraphSAGE edge importance | `$env:GRAPH_IMPORTANCE="0"` |
-| Real MongoDB and Redis (needs Docker) | `docker compose up -d` |
+| Another MongoDB server or database name | `$env:MONGO_URL="mongodb://host:27017"`, `$env:MONGO_DB="name"` (default `upi_fraud`) |
+| Real Redis too (needs Docker) | `docker compose up -d` |
 
-Without MongoDB / Redis the API automatically uses in-memory versions: everything works, but stored checks are
-lost when the backend stops.
+Without MongoDB / Redis the API automatically uses in-memory versions: everything works, but stored checks and
+accounts are lost when the backend stops.
 
 ---
 
@@ -161,8 +238,9 @@ Checks and experiments (`ml/evaluation/`, `ml/graph/`):
 | `precheck_check.py` | every test payment through `/api/precheck` | `docs/results_precheck_check.md` |
 | `evidence_parity.py` | indexed graph evidence = original | `docs/results_graph_speed.md` |
 | `latency_test.py [--quick]` | Experiment G, p95 < 200 ms | `docs/results_latency.md` |
-| `parser_eval.py` | SMS parser accuracy | `docs/results_parser.md` |
+| `parser_eval.py` | SMS parser accuracy, incl. the blind set `sms_parser_blind2.csv` | `docs/results_parser.md` |
 | `shap_stability.py` | SHAP explanation stability | `docs/results_shap_stability.md` |
+| `ml/sms/generate_sms_corpus.py`, then `ml/sms/train_sms_model.py` (v3) | SMS checker v2 vs the old text model on 4 test sets | `docs/results_sms_v2.md` |
 | `ml/graph/experiment_f.py` (v3) | edge importance vs true mule rings | `docs/v3/results_gnn.md` |
 
 ---
@@ -170,8 +248,9 @@ Checks and experiments (`ml/evaluation/`, `ml/graph/`):
 ## Project structure
 ```
 backend/        FastAPI API (main.py), services/ (models, precheck, feature store, parser, fraud types,
-                graph, storage), playbooks/ (advice EN/HI)
-frontend/       React + Vite dashboard
+                graph, storage, auth = accounts and sign-in), playbooks/ (advice EN/HI); also serves frontend/dist
+frontend/       React + Vite dashboard (sign-in, account and user pages in src/pages, sign-in state in src/auth.jsx)
+android/        Kotlin app (sign-in screen, pre-payment checks, SMS and collect-request warnings, dashboard)
 ml/             data generators, feature building, training, graph (GraphSAGE), categoriser, evaluation
 ml/models/      trained models (v2); ml/models/v3/ for v3
 data/           raw/ datasets, processed/ features, eval/ hand-labelled SMS
@@ -187,15 +266,22 @@ config.yaml     dataset paths, time split, seeds (v2); config_v3.yaml for v3
 | v2 vs v3 results | [`docs/results_v3.md`](docs/results_v3.md) |
 | Pre-payment check | [`docs/precheck.md`](docs/precheck.md) |
 | Live feature store | [`docs/feature_store.md`](docs/feature_store.md) |
-| Storage, feedback, privacy | [`docs/storage.md`](docs/storage.md) |
+| Storage, accounts, sign-in, feedback, privacy | [`docs/storage.md`](docs/storage.md) |
 | Dashboard | [`docs/dashboard.md`](docs/dashboard.md) |
 | Graph schema | [`docs/graph_schema.md`](docs/graph_schema.md) |
+| Android app and real-phone test | [`docs/android_app.md`](docs/android_app.md) |
+| Latency and load tests | [`docs/results_latency.md`](docs/results_latency.md), [`docs/results_load.md`](docs/results_load.md) |
+| SMS parser accuracy | [`docs/results_parser.md`](docs/results_parser.md) |
+| SMS checker v2 (message-level scam detection, realistic SMS corpus) | [`docs/results_sms_v2.md`](docs/results_sms_v2.md) |
+| Complete project guide (start to end) | [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md) |
+| **Final paper, 6 pages, IEEE two-column (A4)** | [`docs/paper/paper_final.md`](docs/paper/paper_final.md) -> [`paper_final_ieee.docx`](docs/paper/paper_final_ieee.docx), [`.pdf`](docs/paper/paper_final_ieee.pdf); built by `docs/paper/make_ieee_docx.js`, figures by `docs/paper/make_paper_figures.py` (`docs/paper/figures/`) |
+| Longer paper draft (sources of every number in comments, AI-use disclosure) | [`docs/paper/paper_draft.md`](docs/paper/paper_draft.md); 4-page IEEE version [`paper_draft_ieee.pdf`](docs/paper/paper_draft_ieee.pdf) |
 
 ## Team
 | Member | Area |
 |---|---|
-| Ritesh Singh | baselines, features, live feature store, pre-payment check, fraud-type categoriser, storage, evaluation |
-| Aditi Yadav | backend API, SHAP explanations, dashboard, SMS parser, latency |
+| Ritesh Singh | baselines, features, live feature store, pre-payment check, fraud-type categoriser, storage, evaluation, Android app |
+| Aditi Yadav | backend API, SHAP explanations, dashboard, SMS parser, latency and load tests, Hindi advice |
 | Pareekshit Singh | graph features, GraphSAGE, fusion, graph evidence, dataset v3 |
 
 Contributions go through pull requests from each member's fork `main` to

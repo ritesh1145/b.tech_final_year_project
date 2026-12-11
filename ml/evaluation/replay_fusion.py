@@ -20,6 +20,7 @@ Out:  <docs>/results_replay_fusion.md
 import datetime
 import json
 import os
+os.environ.setdefault("AUTH", "off")   # experiments call the API without an account (services/auth.py)
 import platform
 import subprocess
 import sys

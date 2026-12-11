@@ -13,6 +13,7 @@ Run from the repo root:  python ml/evaluation/seed_eval.py       (v3 models: UPI
 Out: <docs>/results_seed2500.md
 """
 import os
+os.environ.setdefault("AUTH", "off")   # experiments call the API without an account (services/auth.py)
 import sys
 import time
 from pathlib import Path

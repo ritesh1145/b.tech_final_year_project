@@ -2,7 +2,7 @@
 storage.py - MongoDB storage for every check, its explanation and its feedback (guide, Phase 6).
 
 Collections
-  predictions   pred_id, created_at, mode, stage, txn_id, user_hash, payee_hash, features (snapshot),
+  predictions   pred_id, created_at, mode, stage, txn_id, account_id, user_hash, payee_hash, features (snapshot),
                 scores, risk_level, severity, category, suggestions_shown, model_version,
                 playbook_version, latency_ms, user_action, feedback_label
   explanations  pred_id, shap_values, base_value, graph_reasons
@@ -10,6 +10,9 @@ Collections
   entities      entity_id (hashed VPA), payers, fan_in, checks, reports, confirmed_fraud,
                 reputation, category_counts
   raw_sms       pred_id, user_hash, sms_text, response - deleted automatically after 7 days (TTL)
+
+Accounts, sign-in sessions and failed sign-ins live in the same database (services/auth.py); every check
+stores the account_id of whoever made it, so a user sees only their own checks.
 
 The feature snapshot is what retraining uses later, so no feature is ever recomputed with
 knowledge of the future.
@@ -74,6 +77,7 @@ def setup(db):
     db.predictions.create_index("pred_id", unique=True)
     db.predictions.create_index([("created_at", 1)])
     db.predictions.create_index([("user_hash", 1), ("created_at", -1)])
+    db.predictions.create_index([("account_id", 1), ("created_at", -1)])
     db.predictions.create_index([("model_version", 1)])
     db.predictions.create_index([("risk_level", 1), ("created_at", -1)])
     db.explanations.create_index("pred_id")
@@ -90,13 +94,14 @@ setup(DB)
 
 # ---------------- writes ----------------
 def save_prediction(pred_id: str, response: dict, *, mode: str, user_id: Optional[str], payee: Optional[str],
-                    features: dict, sms_text: str, txn_id: Optional[str] = None, latency_ms: float = 0.0):
+                    features: dict, sms_text: str, txn_id: Optional[str] = None, latency_ms: float = 0.0,
+                    account_id: Optional[str] = None):
     t = now()
     user_hash, payee_hash = hash_id(user_id), hash_id(payee)
     cat, adv = response.get("category") or {}, response.get("advice") or {}
     DB.predictions.insert_one({
         "pred_id": pred_id, "created_at": t, "mode": mode, "stage": response.get("stage"), "txn_id": txn_id,
-        "user_hash": user_hash, "payee_hash": payee_hash,
+        "account_id": account_id, "user_hash": user_hash, "payee_hash": payee_hash,
         "features": {k: float(v) for k, v in features.items()},
         "scores": _scores(response), "risk_level": response["risk_band"],
         "severity": response.get("severity"),
@@ -113,7 +118,7 @@ def save_prediction(pred_id: str, response: dict, *, mode: str, user_id: Optiona
         "graph_reasons": {"summary": summary, "n_nodes": len(graph.get("nodes", [])),
                           "n_edges": len(graph.get("edges", []))} if graph else None,
     })
-    DB.raw_sms.insert_one({"pred_id": pred_id, "user_hash": user_hash, "created_at": t,
+    DB.raw_sms.insert_one({"pred_id": pred_id, "user_hash": user_hash, "account_id": account_id, "created_at": t,
                            "sms_text": sms_text, "response": response})
     if payee_hash:
         DB.entities.update_one({"entity_id": payee_hash},
@@ -196,6 +201,27 @@ def delete_user_data(user_id: str) -> dict:
     return out
 
 
+def delete_account_data(account_id: str, upi_user_id: Optional[str] = None) -> dict:
+    """Everything stored for one account: its checks, their explanations, feedback and SMS text, plus (if the
+    account is linked to a UPI user id) the checks stored under that id."""
+    q = {"account_id": account_id}
+    ids = [p["pred_id"] for p in DB.predictions.find(q, {"pred_id": 1})]
+    out = {"predictions": DB.predictions.delete_many(q).deleted_count,
+           "explanations": DB.explanations.delete_many({"pred_id": {"$in": ids}}).deleted_count,
+           "feedback": DB.feedback.delete_many({"pred_id": {"$in": ids}}).deleted_count,
+           "raw_sms": DB.raw_sms.delete_many({"$or": [q, {"pred_id": {"$in": ids}}]}).deleted_count}
+    if upi_user_id:
+        for k, v in delete_user_data(upi_user_id).items():
+            out[k] += v
+    return out
+
+
+def owner(pred_id: str) -> Optional[str]:
+    """account_id that made this check ("" if none, None if the check does not exist)."""
+    p = DB.predictions.find_one({"pred_id": pred_id}, {"account_id": 1})
+    return None if p is None else (p.get("account_id") or "")
+
+
 # ---------------- reads ----------------
 def entity_risk(vpa: Optional[str]) -> Optional[dict]:
     e = DB.entities.find_one({"entity_id": hash_id(vpa)}) if vpa else None
@@ -233,10 +259,11 @@ def _day(s: Optional[str], end: bool = False) -> Optional[datetime]:
 
 
 def history(limit: int = 20, level: Optional[str] = None, unlabelled: bool = False, category: Optional[str] = None,
-            date_from: Optional[str] = None, date_to: Optional[str] = None, mode: Optional[str] = None):
+            date_from: Optional[str] = None, date_to: Optional[str] = None, mode: Optional[str] = None,
+            account_id: Optional[str] = None):
     """Recent checks for the page. The full response is only kept for 7 days (raw_sms TTL).
     level may be one band or several separated by commas (e.g. "Medium,High")."""
-    q = {}
+    q = {"account_id": account_id} if account_id else {}
     if level:
         levels = [x.strip() for x in level.split(",") if x.strip()]
         q["risk_level"] = levels[0] if len(levels) == 1 else {"$in": levels}

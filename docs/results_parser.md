@@ -160,6 +160,60 @@ Remaining v3 errors on the blind set (2 field errors):
 | B15 | urgent | 0 | 1 (score 3) | Bhai galti se aapko Rs 5000 bhej diye, please wapas kar do 9876012345@ |
 | B18 | urgent | 0 | 1 (score 3) | IRCTC has sent you a collect request of INR 1,845.50 from irctc@sbi. E |
 
+## 1c. Second blind set (the honest v3 number)
+`data/eval/sms_parser_blind2.csv`, 30 SMS written by Ritesh on 11 Dec 2026 without looking at the parser:
+other banks and wallets, UPI AutoPay / mandates, refunds, new urgency wording, Devanagari Hindi, Hinglish and scams,
+labelled with the rules at the top of this script. **Parser v3 was not changed after seeing it**, so the v3 column is
+a blind score.
+
+| metric | v2 | **v3 (blind)** |
+|---|---|---|
+| amount | 1.00 | **1.00** |
+| vpa | 1.00 | **1.00** |
+| txn_type | 0.57 | **0.60** |
+| link_or_phone | 0.97 | **1.00** |
+| urgent | 0.83 | **0.83** |
+| all five fields | 0.47 | **0.50** |
+| link/phone precision | 1.00 | **1.00** |
+| link/phone recall | 0.86 | **1.00** |
+| urgent precision | 1.00 | **1.00** |
+| urgent recall | 0.29 | **0.29** |
+
+v3 by style:
+
+| style | n | amount | vpa | txn_type | link_or_phone | urgent | all five |
+|---|---|---|---|---|---|---|---|
+| bank | 5 | 1.00 | 1.00 | 0.80 | 1.00 | 1.00 | 0.80 |
+| hindi | 4 | 1.00 | 1.00 | 0.75 | 1.00 | 0.75 | 0.50 |
+| hinglish | 3 | 1.00 | 1.00 | 0.67 | 1.00 | 1.00 | 0.67 |
+| mandate | 5 | 1.00 | 1.00 | 0.40 | 1.00 | 1.00 | 0.40 |
+| refund | 4 | 1.00 | 1.00 | 0.50 | 1.00 | 1.00 | 0.50 |
+| scam | 2 | 1.00 | 1.00 | 0.50 | 1.00 | 0.50 | 0.00 |
+| urgency | 4 | 1.00 | 1.00 | 0.50 | 1.00 | 0.25 | 0.25 |
+| wallet | 3 | 1.00 | 1.00 | 0.67 | 1.00 | 1.00 | 0.67 |
+
+v3 errors on the second blind set (17 field errors; left unfixed so the score stays blind):
+
+| id | field | expected | parsed | sms |
+|---|---|---|---|---|
+| N03 | txn_type | debit | unknown | Txn of Rs.1,149 done on AU Bank Debit Card XX2093 at RELIANCE TRENDS o |
+| N06 | txn_type | credit | unknown | ₹1,000 added to your Amazon Pay balance as a refund for order 408-1123 |
+| N08 | txn_type | credit | unknown | Rs 1,200.00 debited on 04-Dec-26 for failed UPI txn to cab.ola@axisban |
+| N12 | txn_type | unknown | debit | Pre-debit notification: Rs 1,499.00 will be debited via UPI AutoPay on |
+| N13 | txn_type | debit | request | Rs 2,950.00 debited from A/c XX8821 via UPI AutoPay (mandate ID MND778 |
+| N14 | txn_type | unknown | request | Your UPI AutoPay mandate for Disney+ Hotstar (hotstar@icici) of Rs 299 |
+| N15 | urgent | 1 | 0 (score 1) | Your electricity subsidy of Rs 2,500 is ready. Approve the AutoPay req |
+| N16 | urgent | 1 | 0 (score 1) | Your HDFC NetBanking access will expire tonight. Re-verify your PAN to |
+| N18 | txn_type | alert | unknown | Your credit card limit increase of Rs 75,000 is approved. Accept withi |
+| N18 | urgent | 1 | 0 (score 1) | Your credit card limit increase of Rs 75,000 is approved. Accept withi |
+| N19 | txn_type | alert | unknown | Sir your gas connection will be cut today evening. Pay pending Rs 812  |
+| N19 | urgent | 1 | 0 (score 1) | Sir your gas connection will be cut today evening. Pay pending Rs 812  |
+| N21 | urgent | 1 | 0 (score 1) | प्रिय ग्राहक, आपका बैंक खाता आज रात बंद कर दिया जाएगा। तुरंत अपना केवा |
+| N22 | txn_type | request | unknown | UPI ऑटोपे: jiohotstar@axl के लिए ₹149 हर महीने कटेंगे। स्वीकार करने के |
+| N26 | txn_type | alert | unknown | Aapka bijli connection 2 ghante me kat jayega. Turant bill update karn |
+| N28 | txn_type | debit | unknown | Fi: You spent ₹1,075.20 at uber.india@axisbank using UPI from your Fed |
+| N29 | txn_type | alert | unknown | Work from home job: earn Rs 3,000 daily by liking videos. Pay Rs 200 j |
+
 ## 2. Agreement with the generator on all 15,000 dataset SMS
 | check | rows | agreement |
 |---|---|---|

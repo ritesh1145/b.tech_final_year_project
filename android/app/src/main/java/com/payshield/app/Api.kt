@@ -62,8 +62,9 @@ sealed class Outcome {
     data class Unverified(val why: String) : Outcome()
 }
 
-/** Plain HttpURLConnection + org.json, so the app needs no extra libraries. Call it off the main thread. */
-class Api(private val base: String) {
+/** Plain HttpURLConnection + org.json, so the app needs no extra libraries. Call it off the main thread.
+ *  Every call carries the sign-in token (Authorization: Bearer ...) if there is one. */
+class Api(private val base: String, private val token: String? = null) {
 
     fun precheck(
         userId: String, payee: String, payeeName: String?, amount: Double, channel: String,
@@ -98,6 +99,29 @@ class Api(private val base: String) {
     companion object {
         /** Runs the network calls whose deadline is enforced from the outside. */
         private val POOL = Executors.newCachedThreadPool()
+
+        /** The API for the server and account saved in the app. */
+        fun of(c: android.content.Context) = Api(Prefs.server(c), Prefs.token(c))
+    }
+
+    /** Thrown for "sign in again" (401): the token expired or was revoked. */
+    class SignedOut(msg: String) : IOException(msg)
+
+    // ---- accounts ----
+    /** Sign in or create an account. Returns the server's {token, user}; throws with the server's message. */
+    fun signIn(email: String, password: String): JSONObject =
+        JSONObject(send("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password), 8000))
+
+    fun register(email: String, password: String, name: String, upiUser: String, device: String): JSONObject =
+        JSONObject(send("POST", "/api/auth/register", JSONObject().put("email", email).put("password", password)
+            .put("name", name).put("upi_user_id", upiUser).put("device_id", device), 8000))
+
+    fun updateProfile(upiUser: String, device: String): Boolean = runCatching {
+        send("POST", "/api/auth/me", JSONObject().put("upi_user_id", upiUser).put("device_id", device), 4000)
+    }.isSuccess
+
+    fun signOut() {
+        runCatching { send("POST", "/api/auth/logout", JSONObject(), 3000) }
     }
 
     fun analyzeSms(text: String, sender: String?, userId: String, timeoutMs: Int = 5000): Outcome = call {
@@ -146,7 +170,9 @@ class Api(private val base: String) {
         val code = c.responseCode
         if (code !in 200..299) {
             val err = c.errorStream?.bufferedReader()?.readText().orEmpty()
-            throw IOException("Server answered $code ${err.take(120)}")
+            val detail = runCatching { JSONObject(err).optString("detail") }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (code == 401 && !path.startsWith("/api/auth/")) throw SignedOut("Please sign in again")
+            throw IOException(detail ?: "Server answered $code ${err.take(120)}")
         }
         return c.inputStream.bufferedReader().readText()
     }
@@ -154,6 +180,7 @@ class Api(private val base: String) {
     private fun open(method: String, path: String, timeoutMs: Int): HttpURLConnection =
         (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            token?.let { setRequestProperty("Authorization", "Bearer $it") }
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
         }

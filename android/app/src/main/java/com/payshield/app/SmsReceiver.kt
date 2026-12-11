@@ -12,6 +12,7 @@ import android.provider.Telephony
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        if (!Prefs.signedIn(context)) return                 // background checks need a signed-in account
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         val bySender = parts.groupBy { it.displayOriginatingAddress.orEmpty() }
             .mapValues { (_, msgs) -> msgs.joinToString("") { it.displayMessageBody.orEmpty() } }
@@ -19,7 +20,7 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                val api = Api(Prefs.server(c))
+                val api = Api.of(c)
                 for ((sender, body) in bySender) {
                     if (body.isBlank() || !TextScan.looksFinancial(body)) continue
                     val o = api.analyzeSms(body, sender.takeIf { it.isNotBlank() }, Prefs.userId(c))

@@ -116,6 +116,15 @@ same_tab = md(pd.DataFrame(same_rows))
 blind_style = blind_res.groupby("style").apply(
     lambda d: pd.Series({"n": len(d), **{f: f"{d[f].mean():.2f}" for f in FIELDS},
                          "all five": f"{d[FIELDS].all(axis=1).mean():.2f}"}), include_groups=False).reset_index()
+# second blind set, written by Ritesh (11 Dec 2026) without looking at the parser; v3 was NOT changed after it
+blind2 = pd.read_csv(ROOT / "data" / "eval" / "sms_parser_blind2.csv", dtype={"vpa": str})
+b2_acc_v2, _, _ = check(v2, blind2)
+b2_acc, b2_err, b2_res = check(parse_sms, blind2)
+b2_tab = md(pd.DataFrame({"metric": list(b2_acc), "v2": [f"{v:.2f}" for v in b2_acc_v2.values()],
+                          "**v3 (blind)**": [f"**{v:.2f}**" for v in b2_acc.values()]}))
+b2_style = b2_res.groupby("style").apply(
+    lambda d: pd.Series({"n": len(d), **{f: f"{d[f].mean():.2f}" for f in FIELDS},
+                         "all five": f"{d[FIELDS].all(axis=1).mean():.2f}"}), include_groups=False).reset_index()
 res_h = runs["holdout v3"][2]
 by_style = res_h.groupby("style").apply(lambda d: pd.Series({"n": len(d), "all fields correct (v3)": f"{d[FIELDS].all(axis=1).mean():.2f}"}),
                                         include_groups=False).reset_index()
@@ -223,6 +232,22 @@ v3 by style:
 Remaining v3 errors on the blind set ({len(blind_err)} field errors):
 
 {md(blind_err) if len(blind_err) else "No errors."}
+
+## 1c. Second blind set (the honest v3 number)
+`data/eval/sms_parser_blind2.csv`, {len(blind2)} SMS written by Ritesh on 11 Dec 2026 without looking at the parser:
+other banks and wallets, UPI AutoPay / mandates, refunds, new urgency wording, Devanagari Hindi, Hinglish and scams,
+labelled with the rules at the top of this script. **Parser v3 was not changed after seeing it**, so the v3 column is
+a blind score.
+
+{b2_tab}
+
+v3 by style:
+
+{md(b2_style)}
+
+v3 errors on the second blind set ({len(b2_err)} field errors; left unfixed so the score stays blind):
+
+{md(b2_err) if len(b2_err) else "No errors."}
 
 ## 2. Agreement with the generator on all {len(raw):,} dataset SMS
 {md(ds)}

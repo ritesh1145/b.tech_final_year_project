@@ -20,6 +20,7 @@ Run from the repo root:  python ml/evaluation/latency_test.py [--quick]     -> d
 """
 import asyncio
 import os
+os.environ.setdefault("AUTH", "off")   # experiments call the API without an account (services/auth.py)
 import platform
 import subprocess
 import sys

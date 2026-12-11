@@ -191,7 +191,7 @@ API score matched the offline model exactly, also against real MongoDB and Redis
 
 ### C. Explanations
 
-TreeSHAP values add up to the model output within 8.6e-6 log-odds; across five seeds the top-three reasons overlap
+On v2, TreeSHAP values add up to the model output within 8.6e-6 log-odds; across five seeds the top-three reasons overlap
 with a Jaccard index of 0.863, and a ±5% change of the amount changes the band of 1.08% of flagged checks (10.88% for
 the SMS-only model). The fraud-type categoriser reaches macro-F1 0.938 over nine types. For the graph explanation, the
 neighbours of a v3 mule-ring payment were ranked by edge importance and compared with the generator's ring labels:
@@ -256,89 +256,92 @@ attribution, a drifting test stream, and a field test of the app.
 ## Acknowledgment
 
 The authors thank Dr. Swati Singal and Dr. Shelja Sharma, Sharda University, for their guidance.
-*AI-use disclosure (required by the conference):* [state here which AI tool(s) were used, for what (for example,
-language editing and drafting parts of the code), and that the authors checked all text, code and results and take
-responsibility for them].
+*AI-use disclosure:* An AI coding assistant (Anthropic Claude) was used to help write and debug parts of the
+software and evaluation scripts, to draft parts of the documentation, and to edit the language of this paper. The
+authors designed the system and the experiments, ran every experiment, checked all text, code and results, and take
+full responsibility for the content.
+<!-- Team: confirm this matches how you used AI tools (add any others, e.g. ChatGPT for language editing). -->
 
 ## References
 
 [1] B. R. Haleritti *et al.*, "Detecting UPI fraud using machine learning techniques in Python," in *Proc. 9th Int.
-Conf. Computational Systems and Information Technology for Sustainable Solutions (CSITSS)*, 2025.
+Conf. Computational Systems and Information Technology for Sustainable Solutions (CSITSS)*, 2025, pp. 1–6, doi: 10.1109/CSITSS67709.2025.11294345.
 
 [2] K. Ayuti and G. Manerkar, "Machine learning-driven detection of UPI fraudulent activities," in *Proc. Global
-Conf. Information Technology and Communication Networks (GITCON)*, Belagavi, 2025.
+Conf. Information Technology and Communication Networks (GITCON)*, Belagavi, 2025, pp. 1–4, doi: 10.1109/GITCON65266.2025.11376733.
 
 [3] M. Anjali, M. Ajay, M. Saiteja and B. O. Yadav, "PaySafe AI: Intelligent fraud detection for UPI transactions
-using machine learning," in *Proc. Int. Conf. Intelligent Computing and Control Systems (ICICCS)*, 2025.
+using machine learning," in *Proc. Int. Conf. Intelligent Computing and Control Systems (ICICCS)*, 2025, pp. 1557–1563, doi: 10.1109/ICICCS65191.2025.10985175.
 
 [4] A. S. Mandlik *et al.*, "AI-driven real-time threat detection for UPI transactions," in *Proc. Int. Conf.
-Applications of Machine Intelligence and Data Analytics (ICAMIDA)*, 2025.
+Applications of Machine Intelligence and Data Analytics (ICAMIDA)*, 2025, pp. 1–3, doi: 10.1109/ICAMIDA64673.2025.11209290.
 
 [5] V. Kamra, V. Varshney and S. Yadav, "A novice approach for UPI fraud detection by using machine learning
-techniques," in *Proc. IEEE 7th Int. Conf. Computing, Communication and Automation (ICCCA)*, 2025.
+techniques," in *Proc. IEEE 7th Int. Conf. Computing, Communication and Automation (ICCCA)*, 2025, pp. 1–6, doi: 10.1109/ICCCA66364.2025.11325722.
 
 [6] C. Sasikala Chinnasami *et al.*, "A parallel hybrid learning framework for detecting fraud in UPI transactions,"
-in *Proc. 5th Int. Conf. Sentiment Analysis and Deep Learning (ICSADL)*, 2026.
+in *Proc. 5th Int. Conf. Sentiment Analysis and Deep Learning (ICSADL)*, 2026, pp. 1–11, doi: 10.1109/ICSADL67539.2026.11452080.
 
 [7] A. Karpaga Selvi, M. Pavithra and J. Sindhuja, "Enhancing UPI fraud detection accuracy using isolation forest: A
 novel machine learning approach," in *Proc. Int. Conf. Emerging Technologies in Engineering Applications (ICETEA)*,
-2025.
+2025, pp. 1–5, doi: 10.1109/ICETEA64585.2025.11099839.
 
 [8] Ebnezer, S. Subalya, S. Mohan and T. Jansi Rani, "AI-powered fraud detection in UPI and digital wallet
 transactions using deep learning models," in *Proc. IEEE 5th Int. Conf. ICT in Business Industry & Government
-(ICTBIG)*, 2025.
+(ICTBIG)*, 2025, pp. 1–6, doi: 10.1109/ICTBIG68706.2025.11323826.
 
 [9] S. Alam, "A hybrid GRU-MLP approach for UPI fraud detection in enhancing digital payment security," in *Proc.
-IEEE 9th Int. Conf. Software Engineering & Computer Systems (ICSECS)*, 2025.
+IEEE 9th Int. Conf. Software Engineering & Computer Systems (ICSECS)*, 2025, pp. 276–281, doi: 10.1109/ICSECS65227.2025.11279260.
 
 [10] S. Bharath *et al.*, "HMLM: An intelligent artificial intelligence assisted strategy to identify UPI frauds
 based on hybrid Markov learning methodology," in *Proc. Int. Conf. Innovative Computing, Intelligent Communication
-and Smart Electrical Systems (ICSES)*, 2024.
+and Smart Electrical Systems (ICSES)*, 2024, pp. 1–6, doi: 10.1109/ICSES63760.2024.10910549.
 
 [11] A. Negi, Deepak, M. Taneja, N. Tyagi and Y. Aggarwal, "A comprehensive survey on machine learning techniques
 for UPI and telecommunication fraud detection," *Int. J. Engineering Research & Technology (IJERT)*, vol. 14, no.
 11, Nov. 2025.
 
+
 [12] N. Chhaparia, R. Ajay, K. Makhija *et al.*, "Real time UPI fraud detection using GNNs," in *Proc. IEEE Pune
-Section Int. Conf. (PuneCon)*, 2025.
+Section Int. Conf. (PuneCon)*, 2025, pp. 1–6, doi: 10.1109/PUNECON67554.2025.11379772.
 
 [13] W. L. Hamilton, R. Ying and J. Leskovec, "Inductive representation learning on large graphs," in *Advances in
-Neural Information Processing Systems (NeurIPS)*, 2017.
+Neural Information Processing Systems (NeurIPS)*, 2017, vol. 30, pp. 1024–1034.
 
 [14] F. Almalki and M. Masud, "Financial fraud detection using explainable AI and stacking ensemble methods,"
-arXiv:2505.10050, 2025.
+arXiv:2505.10050, 2025, doi: 10.48550/arXiv.2505.10050.
 
 [15] S. J. Chavakula *et al.*, "Explainable AI (XAI) using SHAP and LIME for financial fraud detection and credit
-scoring," in *Proc. Int. Conf. Advanced Computing Technologies (ICoACT)*, 2025.
+scoring," in *Proc. Int. Conf. Advanced Computing Technologies (ICoACT)*, 2025, pp. 1–8, doi: 10.1109/ICOACT63339.2025.11005238.
 
 [16] M. G. Kibriya *et al.*, "Explainable AI (XAI) transparency for financial fraud detection," in *Proc. Int. Conf.
-Quantum Photonics, Artificial Intelligence, and Networking (QPAIN)*, Rangpur, 2025.
+Quantum Photonics, Artificial Intelligence, and Networking (QPAIN)*, Rangpur, 2025, pp. 1–6, doi: 10.1109/QPAIN66474.2025.11172108.
 
 [17] V. Raj Kumar, B. Ragul and M. Iswarya, "A holistic framework for realtime UPI fraud detection: Balancing
 performance, latency, and privacy with FL and XAI," in *Proc. Int. Conf. Intelligent and Innovative Technologies in
-Computing, Electrical and Electronics (IITCEE)*, 2026.
+Computing, Electrical and Electronics (IITCEE)*, 2026, pp. 1–6, doi: 10.1109/IITCEE67948.2026.11394164.
 
 [18] R. Ashok Kumar, P. A. Siddiq, S. Ishrat *et al.*, "AI-driven detection mechanism for UPI fraud and QR code
 tampering," in *Proc. 6th Int. Conf. Intelligent Communication Technologies and Virtual Mobile Networks (ICICV)*,
-2025.
+2025, pp. 877–883, doi: 10.1109/ICICV64824.2025.11085656.
 
 [19] T. Chen and C. Guestrin, "XGBoost: A scalable tree boosting system," in *Proc. 22nd ACM SIGKDD Int. Conf.
-Knowledge Discovery and Data Mining*, 2016, pp. 785–794.
+Knowledge Discovery and Data Mining*, 2016, pp. 785–794, doi: 10.1145/2939672.2939785.
 
 [20] S. M. Lundberg and S.-I. Lee, "A unified approach to interpreting model predictions," in *Advances in Neural
-Information Processing Systems (NeurIPS)*, 2017.
+Information Processing Systems (NeurIPS)*, 2017, vol. 30, pp. 4765–4774.
 
 [21] S. M. Lundberg *et al.*, "From local explanations to global understanding with explainable AI for trees,"
-*Nature Machine Intelligence*, vol. 2, pp. 56–67, 2020.
+*Nature Machine Intelligence*, vol. 2, pp. 56–67, 2020, doi: 10.1038/s42256-019-0138-9.
 
 [22] B. Zadrozny and C. Elkan, "Transforming classifier scores into accurate multiclass probability estimates," in
-*Proc. 8th ACM SIGKDD Int. Conf. Knowledge Discovery and Data Mining*, 2002, pp. 694–699.
+*Proc. 8th ACM SIGKDD Int. Conf. Knowledge Discovery and Data Mining*, 2002, pp. 694–699, doi: 10.1145/775047.775151.
 
 [23] T. Saito and M. Rehmsmeier, "The precision-recall plot is more informative than the ROC plot when evaluating
-binary classifiers on imbalanced datasets," *PLoS ONE*, vol. 10, no. 3, e0118432, 2015.
+binary classifiers on imbalanced datasets," *PLoS ONE*, vol. 10, no. 3, e0118432, 2015, doi: 10.1371/journal.pone.0118432.
 
-<!-- [1]-[12], [14]-[18]: from the PDFs in "RESEARCH PAPERS.zip"; add page numbers and DOIs from IEEE Xplore before
-submission. [13], [19]-[23]: standard references, check the details. -->
+<!-- Pages and DOIs checked against Crossref on 11 Dec 2026 (exact title match for [1]-[10], [12], [15]-[19], [21]-[23]).
+[11] (IJERT) has no DOI in Crossref; add its page numbers from the PDF. [13], [20]: NeurIPS proceedings have no DOI. -->
 
 ---
 
@@ -356,7 +359,8 @@ Estimated length of the draft above: about 3,300 words, 3 tables and 3 figures, 
 - Robustness study (v2, `docs/results_robustness.md`), single-rule check and random-split numbers beyond one line.
 - Stage-by-stage latency table, Poisson arrival-rate test, replay cache sizes (`docs/results_latency.md`,
   `v3/results_replay_fusion.md`), graph-evidence speed-up 45.6 → 1.08 ms (`docs/results_graph_speed.md`).
-- SMS parser accuracy (gold / holdout / blind sets) and the seed_2500 per-scenario table.
+- SMS parser accuracy (gold / holdout / blind sets; on a blind set of 30 new formats all five fields were
+  right on 0.50 of SMS, amount / VPA / link on 1.00; `docs/results_parser.md` 1c) and the seed_2500 per-scenario table.
 - Example graph figures (`images/example_graph.png`, `evidence_importance.png`), SHAP plots, dashboard screenshots,
   the Hindi advice and fail-open screenshots (`app_qr_hindi.png`, `app_fail_open.png`).
 - Advice playbook details and the dashboard pages.

@@ -8,3 +8,6 @@ local.properties
 captures/
 .cxx/
 .kotlin/
+
+# portable JDK used to build the APK (downloaded locally)
+.jdk/

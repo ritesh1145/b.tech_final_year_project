@@ -18,6 +18,7 @@ Run from the repo root (in-memory MongoDB and Redis are used if no servers are r
 Writes <docs>/results_precheck_check.md.
 """
 import os
+os.environ.setdefault("AUTH", "off")   # experiments call the API without an account (services/auth.py)
 import sys
 import time
 

@@ -37,9 +37,10 @@ class CollectListener : NotificationListenerService() {
             recent[key] = now
         }
         val c = applicationContext
+        if (!Prefs.signedIn(c)) return                       // background checks need a signed-in account
         val app = UpiApps.nameOf(sbn.packageName) ?: UpiApps.forCheck(c)   // the UPI app that showed the request
         Thread {
-            val o = Api(Prefs.server(c)).precheck(
+            val o = Api.of(c).precheck(
                 Prefs.userId(c), vpa, null, amount, "collect", app, Prefs.deviceId(c), text, timeoutMs = 5000,
             )
             if (debuggable) Log.d(TAG, "collect check $vpa $amount app=$app -> $o".take(300))

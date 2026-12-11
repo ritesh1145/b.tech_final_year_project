@@ -4,11 +4,15 @@ Every check made through the API is saved in MongoDB (`backend/services/storage.
 reviewed, labelled and later used for retraining.
 
 ## Run
+MongoDB Community 9.0 is installed on the laptop as the Windows service `MongoDB` (port 27017, starts with Windows):
+```powershell
+winget install --id MongoDB.Server -e      # once
+Get-Service MongoDB                        # should be Running
+$env:HASH_SALT="<any long secret>"
+cd backend; ..\venv312\Scripts\python.exe -m uvicorn main:app --port 8000
 ```
-docker compose up -d                 # MongoDB on 27017 (and Redis on 6379 for later)
-set HASH_SALT=<any long secret>      # PowerShell: $env:HASH_SALT="<secret>"
-cd backend && uvicorn main:app --reload
-```
+Docker alternative: `docker compose up -d` (MongoDB 7.0 and Redis 7.4); stop the service first, both use 27017.
+Database name `upi_fraud` (`MONGO_DB`), server `MONGO_URL`.
 If MongoDB is not running, the API falls back to an in-memory database and keeps working
 (data is lost on restart). `GET /api/health` -> `storage.backend` shows which one is in use.
 
@@ -28,10 +32,10 @@ If MongoDB is not running, the API falls back to an in-memory database and keeps
 | POST | `/api/feedback` | label a prediction (fraud / not_fraud, true C-type, confidence) |
 | POST | `/api/report-vpa` | report a payee; its reputation drops for every user straight away |
 | GET | `/api/entity/{vpa}/risk` | reputation and category history of a payee |
-| PATCH | `/api/predictions/{pred_id}/action` | what the user did (cancelled, paid_anyway, ...) |
+| PATCH / POST | `/api/predictions/{pred_id}/action` | what the user did (cancelled, paid_anyway, ...); own checks only |
 | GET | `/api/predictions/{pred_id}` | stored prediction + explanation + feedback |
 | GET | `/api/history?level=&unlabelled=&category=&date_from=&date_to=&mode=` | recent checks (for history / review queue); filters in `docs/dashboard.md` |
-| DELETE | `/api/users/{user_id}/data` | "delete my data" |
+| DELETE | `/api/users/{user_id}/data` | delete a dataset user's data (admin); a signed-in user deletes their own account and data with `DELETE /api/auth/me` |
 | GET | `/api/stats` | counts by risk level and feedback label |
 | GET | `/api/trends?days=30` | per-day counts by risk level, fraud type and feedback label (dashboard) |
 | GET | `/api/models` | offline model metrics from `docs/results_*` + stored predictions per model version |
@@ -45,3 +49,19 @@ If MongoDB is not running, the API falls back to an in-memory database and keeps
   (the model was not trained with it). Adding it as a feature is future work.
 - Deleting a user's data removes their predictions, explanations, feedback and SMS, but a payee's
   confirmed-fraud count stays, since it protects other users.
+
+## Accounts (added 11 Dec 2026, `backend/services/auth.py`)
+Same database, three more collections:
+
+| Collection | Fields | Notes |
+|---|---|---|
+| `users` | account_id, email (unique), name, password_hash, role, upi_user_id, device_id, active, created_at, last_login | password as Argon2id hash only |
+| `sessions` | token_hash, account_id, created_at, expires_at, client | token as SHA-256 only; TTL index on expires_at |
+| `login_attempts` | email, created_at | TTL 15 min; 5 failures lock the email for 15 min |
+
+Every check in `predictions` (and its `raw_sms`) now stores `account_id`. Users see only their own checks
+(`GET /api/history`, `/api/history/{id}`, feedback, actions); analysts and admins see all. `DELETE /api/auth/me`
+removes the account, its sessions and every check, explanation, feedback and SMS stored for it.
+Endpoints: `POST /api/auth/register`, `/login`, `/logout`, `/password`; `GET/PATCH /api/auth/me`;
+`GET /api/admin/users`, `PATCH /api/admin/users/{id}`. The live alerts WebSocket takes the token as `?token=`.
+

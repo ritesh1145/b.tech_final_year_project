@@ -1,7 +1,7 @@
 # PayShield Android app (guide, Phase 7.2)
 
 A Kotlin app that checks a UPI payment **before the PIN** and warns about risky bank SMS and collect requests.
-It talks to the FastAPI backend (`/api/precheck`, `/api/analyze-sms`, `/api/report-vpa`,
+It talks to the FastAPI backend (`/api/auth/*`, `/api/precheck`, `/api/analyze-sms`, `/api/report-vpa`,
 `/api/predictions/{id}/action`) and needs no extra libraries apart from AndroidX, Material and Google's code scanner.
 
 Code: `android/` (package `com.payshield.app`, min Android 7.0, target Android 15).
@@ -19,26 +19,50 @@ Also: a typed payment (payee + amount) and a pasted SMS can be checked from the 
 in Hindi (Settings); every user action (cancelled / paid anyway / reported) is sent back and stored with the
 prediction, which is what the retraining loop and the playbook-effectiveness numbers use.
 
+## Sign-in (11 Dec 2026)
+The app opens on a **sign-in screen** (`LoginActivity.kt`): server address, email and password, or *Create an
+account* (name, repeated password, UPI user id). The server's token, email, name and role are kept in `Prefs`;
+`Api` sends `Authorization: Bearer <token>` with every call. A 401 on a check means "sign in again". The home
+screen shows the account and role with a **Sign out** button (ends the session on the server too). Saving Settings
+also sends the UPI user id and device id to the account (`POST /api/auth/me`), because the server checks a normal
+user's payments as their own UPI user id. Background SMS and collect-request checks run only when signed in.
+Not yet tested on a phone (the APK built on 11 Dec 2026).
+
+Every check is scored on the server, so changes to the models (for example the SMS checker v2, 11 Dec 2026),
+rules, advice and dashboard reach the installed app once the backend restarts; only changes in `android/` need a
+new APK.
+
 ## Build
-Android Studio: open the `android/` folder and press Run. From a terminal (Android Studio's JDK):
+Android Studio: open the `android/` folder and press Run. From a terminal, Gradle 8.14 needs **Java 17** (Android
+Studio's own Java 25 is too new for it). A portable Temurin JDK 17 is unpacked in `android/.jdk` (git-ignored):
 
 ```powershell
 cd android
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:JAVA_HOME = (Get-ChildItem .jdk -Directory)[0].FullName
 .\gradlew.bat assembleDebug
 ```
+The first build took about 6 minutes (downloads), later builds about 40 s.
 
 The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. `local.properties` (SDK path) is created by
 Android Studio and is not committed.
+
+## Dashboard inside the app
+The home screen's **Open dashboard** button shows the web dashboard (Analyze, Live alerts, History, Review queue,
+Graph view, Trends & models, as the account's role allows) in the app, loaded from the server address in
+Settings and already signed in (the token is passed in the URL fragment, which the browser never sends to the server). The backend serves the built
+dashboard on the same port as the API, so build it once (and again after every change in `frontend/`):
+`npm run build` in `frontend/`. Then `http://<laptop-ip>:8000/` also works in any phone browser.
 
 ## Run the demo
 1. Start the backend so the phone can reach it:
    - emulator: `uvicorn main:app --port 8000` (the app's default server `http://10.0.2.2:8000` is the computer)
    - real phone on the same Wi-Fi: `uvicorn main:app --host 0.0.0.0 --port 8000`, then in the app's Settings set the
      server to `http://<computer's Wi-Fi IP>:8000`
-2. Install: `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`
-3. In the app: **Allow SMS checks**, **Allow collect-request checks**, **Allow warnings**.
-4. The default user `U0465` / device `D0465` come from the v3 dataset, so the server has their payment history.
+2. Install: `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` (or copy the APK to the phone and
+   open it; allow installs from that source)
+3. Sign in (or create an account) with the server address from step 1.
+4. In the app: **Allow SMS checks**, **Allow collect-request checks**, **Allow warnings**.
+5. The default user `U0465` / device `D0465` come from the v3 dataset, so the server has their payment history.
 
 Test payments (also as QR codes in `docs/images/demo_qr_*.png`, scan them from a screen):
 

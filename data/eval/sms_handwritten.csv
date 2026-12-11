@@ -1,0 +1,11 @@
+sms_text,sender_header,label,note
+"Dear Customer, Rs.250.00 has been debited from A/c XX4521 to VPA zomato@hdfcbank on 11-12-26. UPI Ref:434512345678. Not you? Call 18002586161 - SBI",,0,debit alert
+"INR 1,200.00 debited from HDFC Bank A/c **4521 on 11-12-26 to VPA ramesh.k@okaxis (UPI Ref No 434512345678). Not you? Call 18002586161 to block UPI",,0,debit alert
+"Sent Rs.500.00 From HDFC Bank A/C *4521 To RAHUL KUMAR On 11/12/26 Ref 434512345678 Not You? Call 18002586161/SMS BLOCK UPI to 7308080808",,0,debit alert
+"Your A/c XX4521 is credited with Rs.15000.00 on 11-12-26 by UPI Ref No 434512345678 from mom.sharma@oksbi. -Canara Bank",,0,large credit
+"Rs 2,499 spent on ICICI Bank Card XX1234 on 11-Dec-26 at AMAZON. Avl Lmt: Rs 1,02,345. If not you, call 1800 2662/SMS BLOCK 1234 to 9215676766",,0,card spend
+"Your OTP for UPI PIN reset is 482913. Do not share it with anyone. -Axis Bank",,0,OTP
+"Rs.25000.00 debited from A/c XX4521 to VPA landlord.rent@okicici on 01-12-26. UPI Ref 434512345678 -SBI",,0,large rent payment
+"Paid Rs.60 to CHAI POINT via PhonePe. UPI Ref 434512345678.",,0,small app payment
+"Dear user your SBI account will be blocked today. Update KYC immediately click http://sbi-kyc-update.in or call 9876543210",,1,KYC phishing
+"You have received a collect request of Rs 5000 from refund.desk@ybl. Approve and enter UPI PIN to receive your refund",,1,collect scam

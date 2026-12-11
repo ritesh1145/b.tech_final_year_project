@@ -1,4 +1,4 @@
-# Project status - full review (10 December 2026, week 14 of ~24; first written 1 November 2026)
+# Project status - full review (10 December 2026, week 14 of ~24; first written 1 November 2026; accounts and SMS checker v2 added 11 December 2026)
 
 **Explainable Temporal-Graph-Based UPI Fraud Detection with Real-Time Pre-Payment Risk Advisory**
 Team: Ritesh Singh, Aditi Yadav, Pareekshit Singh. B.Tech final-year project.
@@ -42,11 +42,11 @@ optimistic; the step-by-step gains are the claim.
 | 3. Features + Redis | **Done** | 36 (v2) / 37 (v3) leakage-free features; **live Redis feature store, parity test 0 mismatches (v2 and v3)**; **11 Dec 2026: same result on a real Redis 7.4 server (0 of 450,000 values, read p95 1.1 ms; `docs/v3/results_feature_parity_real.md`)** | - |
 | 4. XGBoost + SHAP + API | **Done** | text-only, full-context and **pre-payment (`/api/precheck`)** modes; SHAP stability | - |
 | 5. Fraud types + advice | Done | rules -> classifier -> SHAP fallback for C1-C9; playbook EN/HI; Experiment I on v2 and v3 | - |
-| 6. Storage + feedback | **Done** | MongoDB storage, feedback, payee reports, reputation, hashing, 7-day SMS TTL; in-memory fallback; **run against a real MongoDB 7.0 and Redis 7.4 (11 Dec 2026): TTL index present, delete-my-data works, load test p95 43 ms at 4 workers / 100 users** | - |
-| 7. Dashboard + Android | **Built** | 6 dashboard pages + pre-payment check form; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open; **11 Dec 2026: one overall 1.5 s deadline, typed amount forwarded to the UPI app, UPI app name sent with each check; 13 of 13 emulator tests pass** | background SMS and collect-request warnings on a real phone (the foreground checks pass on an OPPO A78, Android 15, 11 Dec 2026) |
+| 6. Storage + feedback | **Done** | MongoDB storage, feedback, payee reports, reputation, hashing, 7-day SMS TTL; in-memory fallback; **11 Dec 2026: accounts and sign-in (roles user / analyst / admin, Argon2id, revocable tokens, lockout, delete account), every check linked to its account, MongoDB 9.0 installed on Aditi's laptop as a Windows service**; **run against a real MongoDB 7.0 and Redis 7.4 (11 Dec 2026): TTL index present, delete-my-data works, load test p95 43 ms at 4 workers / 100 users** | - |
+| 7. Dashboard + Android | **Built** | 6 analysis pages + pre-payment check form; **11 Dec 2026: sign-in, My account and Users pages, dashboard served by the backend and shown inside the app, sign-in screen in the app**; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open; **11 Dec 2026: one overall 1.5 s deadline, typed amount forwarded to the UPI app, UPI app name sent with each check; 13 of 13 emulator tests pass** | background SMS and collect-request warnings on a real phone (the foreground checks pass on an OPPO A78, Android 15, 11 Dec 2026) |
 | 8. GraphSAGE + fusion | Done | GraphSAGE, fusion, indexed evidence (~30x faster), **live GraphSAGE score fused into `/api/precheck` and `/api/analyze-txn`** (v3 precheck PR-AUC 0.709 -> 0.722, end-to-end check PASS, `docs/v3/results_live_graph.md`), edge importance on request, test-period graph cache for replays, Experiments E and F, explanation quality | - |
 | 9. Retraining loop | Done | `ml/retrain.py` (feedback labels, rolling window, shadow model, promote only if the validation gain > 1 std and alerts within budget, rollback), drift (`ml/drift.py`, `GET /api/drift`), Experiment H on a 13-week v3 stream (`docs/v3/results_retrain.md`) | a stream with injected drift (the generator is stationary, so retraining showed no gain) |
-| 10. Experiments + paper | Partly | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
+| 10. Experiments + paper | **Done** | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
 
 **Summary.** All the pieces of a live pre-payment check now exist and are connected: phone app or dashboard ->
 payment details -> Redis feature store -> precheck model -> SHAP -> fraud type and advice -> storage. What remains
@@ -184,6 +184,12 @@ never used for training or thresholds) into SMS; `ml/evaluation/seed_eval.py` se
 flags three in four legitimate messages of the other generator; "High-Value Unauthorized Drain" is almost never
 flagged (8.9% Medium+). Keep this in the paper's limitations.
 
+**Fixed for the app, 11 Dec 2026 (Aditi): SMS checker v2** (`ml/sms/`, `docs/results_sms_v2.md`). Message-level
+labels (is the text itself a scam?), 33 new features, a realistic corpus of bank / app / scam SMS and a safe-message
+rule. Mean of 5 seeds: seed_2500 safe SMS flagged 66.6% -> 2.9% and scams caught 90.5% -> 98.8%; corpus templates
+never seen in training 79.1% -> 6.3% flagged, 91.2% caught. Deployed in `/api/analyze-sms` (`xgb-sms-v2`); the
+fraud-type classifier still reads the v1 features. Open: a real labelled SMS set from phones.
+
 ### 4.6b Android app (Ritesh)
 Kotlin app in `android/` (package `com.payshield.app`, Android 7.0+): checks `upi://pay` links and UPI QR codes
 before the PIN, warns about collect-request notifications and bank/UPI SMS, shows level, fraud type, three reasons
@@ -207,11 +213,12 @@ Build, demo and emulator results: `docs/android_app.md`.
 ### 4.7 Explainability, parser and latency (Aditi)
 | Work | Script | Result |
 |---|---|---|
-| SMS parser accuracy | `ml/evaluation/parser_eval.py` | all five fields correct: holdout 0.53 (v1) -> 0.60 (v2) -> 0.67 (v3); Pareekshit's blind set 0.33 (v2, blind) -> 0.93 (v3, written from those errors, so no longer blind); **v3 changes 0 fields on all 90,200 dataset SMS** (v2, v3, stream), so model inputs are unchanged (10 Dec 2026) |
+| SMS parser accuracy | `ml/evaluation/parser_eval.py` | all five fields correct: holdout 0.53 (v1) -> 0.60 (v2) -> 0.67 (v3); Pareekshit's blind set 0.33 (v2, blind) -> 0.93 (v3, written from those errors, so no longer blind); **v3 changes 0 fields on all 90,200 dataset SMS** (v2, v3, stream), so model inputs are unchanged (10 Dec 2026). **Honest blind score (11 Dec 2026, Ritesh's `sms_parser_blind2.csv`, v3 unchanged after it): all five fields 0.50** (v2: 0.47); amount, VPA and link 1.00, txn_type 0.60, urgency recall 0.29 |
 | Experiment G latency | `ml/evaluation/latency_test.py` | re-run 11 Dec 2026 on v3 with the live GraphSAGE fusion and edge importance on request (`docs/results_latency.md`): one check, stage-sum p95 9.8 ms text-only, **15.1 ms precheck** (fusion 0.7 ms, 300/300 fused), 23.4 ms full context; replays over all 30 test days 300/300 fused; one HTTP user p95 28 ms; one worker meets p95 < 200 ms up to 20 checks/s, four workers up to 60. Edge importance for the graph view: first request p95 322 ms, cached 2.0 ms |
 | Locust load test | `ml/evaluation/locustfile.py`, `load_test.py` | 11 Dec 2026, v3, fusion + importance on request: one worker 10 / 50 users p95 29 / 190 ms, 100 users saturate (41.0 checks/s, 27.7% would fail open); 4 workers 10 / 50 / 100 users p95 22 / 33 / 71 ms, 65.1 checks/s, 0 errors, 0% fail-open (`docs/results_load.md`) |
 | SHAP stability | `ml/evaluation/shap_stability.py` | SHAP exact; top-3 reasons overlap 0.85-0.87 across seeds; full model stable to +-5% amounts |
-| Dashboard | `frontend/` | Analyze (SMS / replay / precheck), Live alerts, History, Review queue, Graph view, Trends & models |
+| Dashboard | `frontend/` | Sign in, Analyze (SMS / replay / precheck), Live alerts, History, Review queue, Graph view, Trends & models, Users, My account; served by the backend on port 8000 after `npm run build` |
+| Accounts | `backend/services/auth.py` | email + password, Argon2id hashes, tokens stored as SHA-256 (30 days, revocable), roles user / analyst / admin, 5-failure lockout; 20 access rules pass in an API test and a browser run on the real MongoDB (11 Dec 2026) |
 
 ### 4.8 API (`backend/main.py`)
 | Method | Path | Does |
@@ -222,10 +229,16 @@ Build, demo and emulator results: `docs/android_app.md`.
 | GET | `/api/analyze-txn/{txn_id}`, `/api/samples` | replay a test-period txn |
 | POST | `/api/feedback`, `/api/report-vpa` | label a check; report a payee |
 | GET | `/api/entity/{vpa}/risk`, `/api/graph/{vpa}` | payee reputation; payee graph |
-| PATCH | `/api/predictions/{id}/action` | what the user did |
+| PATCH / POST | `/api/predictions/{id}/action` | what the user did (POST for Android) |
 | GET | `/api/predictions/{id}`, `/api/history`, `/api/history/{id}`, `/api/stats`, `/api/trends`, `/api/models` | stored checks and dashboard data |
-| DELETE | `/api/users/{id}/data` | "delete my data" |
-| WS | `/ws/alerts` | live push of Medium+ checks |
+| DELETE | `/api/users/{id}/data` | delete a dataset user's data (admin) |
+| POST | `/api/auth/register`, `/login`, `/logout`, `/password` | accounts and sign-in |
+| GET / PATCH / DELETE | `/api/auth/me` | own profile; delete own account and data |
+| GET / PATCH | `/api/admin/users`, `/api/admin/users/{id}` | list accounts, change role, disable (admin) |
+| WS | `/ws/alerts?token=` | live push of Medium+ checks (analysts and admins) |
+
+Every endpoint except health and sign-in needs `Authorization: Bearer <token>` (`AUTH=off` turns this off for the
+offline experiment scripts, which set it themselves).
 
 ---
 
@@ -291,9 +304,10 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
    memory grow by ~0.3 MB per request; it now runs in one dedicated thread (flat over all 4,998 test transactions).
 7. **Parser (v3, 10 Dec 2026):** lakh / crore amounts, "postpaid" read as a debit, Hinglish / Devanagari debit and
    credit wording, bill receipts and bare website links are fixed. Still open: some urgency wording ("expire
-   tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests, and no fully blind
-   set for v3 (a new one written by Ritesh or Pareekshit would give an honest number). Parser `txn_type` decides
-   pre/post-payment advice.
+   tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests. The second blind set
+   (11 Dec 2026, 30 SMS by Ritesh) confirms this: all five fields 0.50; the misses are txn_type on AutoPay mandates,
+   refunds, card spends and scam offers, and urgency wording (recall 0.29). Left unfixed so that the blind number
+   stays honest; fixing it needs a third blind set afterwards. Parser `txn_type` decides pre/post-payment advice.
 8. **Text model is amount-sensitive** (+-5% amount changes its band on 10.8% of flagged checks); v3 SMS-only (A)
    PR-AUC is 0.636 (5 seeds; the old 3-seed number was 0.629).
 9. **Payee reputation** is shown as a warning but is not a model feature yet.
@@ -308,6 +322,9 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
     so the tests, Locust and every reported number use the same path as before. Checked: 9 of 9 API checks pass on
     in-memory and on real Redis 7.4; the end-to-end check still passes (0 / 139,376 mismatches, 4,496 of 4,496
     fused); on the emulator a cancelled link left the payee unseen, and "Continue to pay" then recorded it.
+12. **Accounts (11 Dec 2026):** no e-mail verification or password reset by e-mail; plain HTTP on the local network
+    (a public deployment needs HTTPS); the sign-in APK is not yet tested on a phone. Deleting an account (`DELETE /api/auth/me`) also clears the linked
+    UPI user's feature-store history, using Ritesh's `forget_user`.
 
 ---
 
@@ -328,6 +345,10 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 
 | Who | What |
 |---|---|
-| Aditi | evaluate the parser on the new blind set `data/eval/sms_parser_blind2.csv` (30 SMS: other banks and wallets, UPI AutoPay / mandates, refunds, new urgency wording, Devanagari Hindi and Hinglish, scams; written without looking at the parser); check the Hindi advice wording |
-| Ritesh | finish the real-phone rows still open (demo QR codes, background SMS, a real collect request and its notification wording, PhonePe / Paytm; `docs/android_app.md`); team agreement on the numbers; final paper merge (`docs/paper/paper_draft.md`) |
-| Pareekshit | review the graph parts of `docs/paper/paper_draft.md` |
+| Aditi | done: blind2 parser evaluation (all five fields 0.50, `docs/results_parser.md` section 1c); Hindi advice reviewed, 3 phrases made more natural (a native speaker's read before the demo is still welcome) |
+| Aditi / Ritesh | install the sign-in APK (`PayShield.apk`) on a phone and repeat the foreground checks signed in |
+| Team | collect 50-100 real bank / UPI SMS each (masked), label safe / scam, run them through the SMS checker v2 (`docs/results_sms_v2.md`) |
+| Team | (decided 11 Dec 2026) no online hosting: free plans were too small for the graph model (~630 MB measured on the laptop); see `PROJECT_GUIDE.md` section 25 |
+| Ritesh | finish the real-phone rows still open (demo QR codes, background SMS, a real collect request and its notification wording, PhonePe / Paytm; `docs/android_app.md`); these need the phone |
+| Pareekshit | done 11 Dec 2026: graph method and results sections of `paper_draft.md` checked against the result files, all numbers match (SHAP stability now labelled as v2) |
+| Team | paper: references now have pages and DOIs (Crossref, 11 Dec 2026; [11] still needs its pages); AI-use disclosure drafted, confirm it; ask Dr. Swati Singal whether the guides are co-authors; **final 6-page IEEE paper done (11 Dec 2026): `docs/paper/paper_final.md` -> `paper_final_ieee.docx/.pdf`, 5-seed numbers, Android, load test and real Redis/MongoDB included, written in past tense / present perfect; e-mail copy in the team's `paper\Final` folder.** Everything about the project in one file: `PROJECT_GUIDE.md`. Demo: 4 workers need ~3.5 GB, use 2 on an 8 GB laptop (README demo checklist) |

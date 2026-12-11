@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:orientation="vertical" android:padding="20dp">
+
+        <ImageView
+            android:layout_width="56dp" android:layout_height="56dp" android:layout_marginBottom="8dp"
+            android:contentDescription="@string/app_name" android:src="@drawable/ic_shield" />
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/app_name" android:textSize="24sp" android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="16dp"
+            android:gravity="center" android:text="@string/tagline" android:textSize="14sp" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:cardCornerRadius="14dp" app:contentPadding="18dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView
+                    android:id="@+id/title" style="@style/Section"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sign_in" />
+                <EditText
+                    android:id="@+id/server"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/hint_server" android:importantForAutofill="no" android:inputType="textUri" />
+                <EditText
+                    android:id="@+id/name"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"
+                    android:autofillHints="name" android:hint="@string/hint_name" android:inputType="textPersonName" />
+                <EditText
+                    android:id="@+id/email"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:autofillHints="emailAddress" android:hint="@string/hint_email" android:inputType="textEmailAddress" />
+                <EditText
+                    android:id="@+id/password"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:autofillHints="password" android:hint="@string/hint_password" android:inputType="textPassword" />
+                <EditText
+                    android:id="@+id/password2"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"
+                    android:autofillHints="password" android:hint="@string/hint_password2" android:inputType="textPassword" />
+                <EditText
+                    android:id="@+id/upiUser"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"
+                    android:hint="@string/hint_user" android:importantForAutofill="no" android:inputType="text" />
+                <TextView
+                    android:id="@+id/rule"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"
+                    android:text="@string/pw_rule" android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/error"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:textColor="@color/risk_high" android:textSize="13sp" android:visibility="gone" />
+                <Button
+                    android:id="@+id/btnGo"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp" android:text="@string/sign_in" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSwitch" style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/to_register" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+            android:gravity="center" android:text="@string/login_note" android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>
