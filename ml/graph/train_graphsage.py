@@ -284,6 +284,17 @@ layers {params["layers"]}, neighbours per node {params["max_nb"] or "all"}, lear
 
 ## Recall by fraud scenario (GraphSAGE with edge attributes, seed {seeds[0]}, test set)
 {md(scen.to_dict('records'))}
+
+"Legit ..." rows are payments that look like a normal scenario but carry a fraud label: flipped labels from the
+generator's label noise (the noise ids file next to the raw data); the graph has no fraud structure to find for them.
+
+## Related results
+- Tuning (hidden size, layers, neighbours, learning rate; chosen on validation PR-AUC): `results_gnn_tuning.md`
+- Quality of the edge explanations per fraud scenario (hit@5, fidelity): `results_explanation_quality.md`
+- GraphSAGE fused with XGBoost, offline and live in the API: `results_fusion.md`, `results_live_graph.md`
+- Ranking quality for a review list: `results_precision_at_k.md`
+- Example fraud subgraphs from the data: `images/example_graph.png` (one file per panel: `images/example_graph_*.png`,
+  drawn by `ml/graph/draw_example_graph.py`)
 """
     open(f"{path('out', 'docs')}/results_gnn.md", "w", encoding="utf-8").write(rep)
     print(rep)

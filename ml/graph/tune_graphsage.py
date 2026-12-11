@@ -4,7 +4,8 @@ tune_graphsage.py - small GraphSAGE tuning run: hidden size, layers, neighbours 
 Same data, snapshot protocol and training loop as train_graphsage.py. One factor is changed at a time from the
 current settings (config gnn: section, defaults hidden 64 / 2 layers / all neighbours / lr 0.005), then one run
 combines the best value of every factor. Each setting is trained with the first two config seeds; the choice is the
-highest mean VALIDATION PR-AUC (test PR-AUC is shown for information only and is not used to choose).
+highest mean VALIDATION PR-AUC, adopted only if it beats the current settings by more than their seed std (test
+PR-AUC is shown for information only and is not used to choose).
 "neighbours" = GraphSAGE neighbour sampling: every node keeps at most k neighbours in each daily snapshot.
 
 Run:  UPI_CONFIG=config_v3.yaml python ml/graph/tune_graphsage.py
@@ -79,8 +80,16 @@ def main(epochs=40):
     combined = {**base, **best_of}
     add(combined, "best value of each factor")
     t = pd.DataFrame(rows).drop_duplicates("run")
-    win = t.loc[t._val.idxmax()]
+    best = t.loc[t._val.idxmax()]
+    cur = done[key(base)]["val"]
+    gain = best._val - cur.mean()
+    # same rule as the retraining gate: a setting replaces the current one only if its validation gain is
+    # larger than the seed-to-seed std of the current setting
+    win = best if best.run != "current" and gain > cur.std() else t.loc[t.run == "current"].iloc[0]
     chosen, changed = win._p, win.run != "current"
+    rule = (f"Highest validation PR-AUC: {best.run} ({best['val PR-AUC']}), {gain:+.3f} over the current settings; "
+            f"a setting is adopted only if the gain is larger than the std of the current setting "
+            f"({cur.std():.3f}).")
     cols = ["run"] + [NAMES[k] for k in GRID] + ["val PR-AUC", "test PR-AUC", "s per run"]
     table = "| " + " | ".join(cols) + " |\n|" + "---|" * len(cols) + "\n" + "\n".join(
         "| " + " | ".join(str(r[c]) for c in cols) + " |" for _, r in t.iterrows())
@@ -92,6 +101,8 @@ epochs with early stopping on validation PR-AUC, as in `train_graphsage.py`. One
 current settings, then the best value of every factor together. Chosen on **validation** PR-AUC only.
 
 {table}
+
+{rule}
 
 **Chosen: {win.run}** (validation PR-AUC {win['val PR-AUC']}). {"Put this block in the config, then re-run train_graphsage.py and the steps after it:" if changed else "The current settings stay (config block for reference):"}
 

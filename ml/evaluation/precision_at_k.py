@@ -58,6 +58,16 @@ def run(kind):
     return pd.DataFrame(rows), int(te.sum()), int(y_te.sum())
 
 
+def deployed(kind):
+    """How the deployed API fusion (ml/fusion_live.py) relates to the rows above."""
+    f = f"{fl.MODELS}/fusion_{kind}.joblib"
+    if not os.path.exists(f):
+        return "No deployed fusion file (run ml/fusion_live.py)."
+    b = joblib.load(f)
+    return (f"Deployed in the API (`fusion_{kind}.joblib`, {b['version']}): w = {b['w']:.1f} with GraphSAGE seed "
+            f"{b['gnn_seed']}, the same w as the seed-{b['gnn_seed']} row here.")
+
+
 def table(r, n_fraud):
     cols = [f"P@{k}" for k in KS]
     out = "| model | " + " | ".join(f"precision@{k}" for k in KS) + " |\n|---" + "|---" * len(KS) + "|\n"
@@ -85,7 +95,7 @@ Fused = w x XGBoost + (1 - w) x GraphSAGE with w chosen on validation PR-AUC (pe
         md += f"""
 ## {title}
 Test transactions: {n:,}, of which fraud: {nf:,} ({nf / n:.1%}; precision of a random list).
-Fusion weight w per seed: {", ".join(f"{w:.1f}" for w in ws)}.
+Fusion weight w per seed: {", ".join(f"{w:.1f}" for w in ws)}. {deployed(kind)}
 
 {table(r, nf)}"""
     out = f"{path('out', 'docs')}/results_precision_at_k.md"

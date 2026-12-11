@@ -1,10 +1,9 @@
 """
 experiment_f.py - Experiment F: does GraphSAGE edge importance point at the real mule ring?
 
-For every fraud transaction in the test period that belongs to a mule network (scenario_id RING..),
-rank the nodes of its 2-hop computation graph (minus the transaction's own user, payee and
-device) by the importance of their strongest edge (edge_importance.py), and measure
-precision@k = share of the top-k nodes that are members of the same ring event.
+For every fraud transaction that belongs to a mule network (scenario_id RING..), rank the nodes of its 2-hop
+computation graph (minus the transaction's own user, payee and device) by the importance of their strongest edge
+(edge_importance.py), and measure precision@k = share of the top-k nodes that are members of the same ring event.
 
 Ground truth (dataset v3, scenario_id - used only here, never as a feature):
   ring members (strict) = the ring's own accounts: every payee of the event, and the user, own VPA
@@ -12,11 +11,20 @@ Ground truth (dataset v3, scenario_id - used only here, never as a feature):
   event members (broad) = strict + the other victims (users) and their devices
 Baseline: a random ranking of the same candidate nodes (expected precision = member share).
 
+Seeds: GraphSAGE is trained once per config seed with the deployed settings and the protocol of train_graphsage.py
+(only the seed-42 model is saved as graphsage.pt, so the others are retrained here). The script checks that its
+seed-42 model gives the same predictions as the saved gnn_preds.csv before using the others.
+Transactions: the test days (as before) and, for more transactions, also the validation days (the model never
+trains on them; they only pick its epoch and threshold).
+
 Run:  UPI_CONFIG=config_v3.yaml python ml/graph/experiment_f.py
-Out:  "## Experiment F" section in <out.docs>/results_gnn.md
+Out:  "## Experiment F" section in <out.docs>/results_gnn.md, <out.docs>/results_experiment_f.csv (one row per
+      transaction and seed)
 """
+import datetime
 import os
 import sys
+import time
 
 import numpy as np
 import pandas as pd
@@ -24,7 +32,8 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from edge_importance import context, explain  # noqa: E402
 from live_score import upsert_section  # noqa: E402
-from config import path, split_masks  # noqa: E402
+from train_graphsage import day_tensors, gnn_params, run, snapshot  # noqa: E402
+from config import load_config, path, split_days  # noqa: E402
 
 KS = [3, 5, 10]
 
@@ -37,60 +46,104 @@ def members(rows):
     return strict, broad
 
 
-def main():
-    df = context()[0]
+def score_txn(r, model, groups):
+    ex = explain(r.txn_id, model)
+    names, own = ex["names"], set(ex["centres"])
+    best = {}
+    for i, j, s in ex["edges"]:
+        for n in (i, j):
+            if n not in own:
+                best[n] = max(best.get(n, 0.0), s)
+    if not best:
+        return None
+    cand = sorted(best, key=lambda n: -best[n])
+    strict, broad = groups[r.scenario_id]
+    rec = dict(txn_id=r.txn_id, scenario=r.fraud_scenario, n_cand=len(cand), prob=ex["prob"])
+    for name, ms in (("strict", strict), ("broad", broad)):
+        hit = np.array([names[n] in ms for n in cand])
+        rec[f"{name}_base"] = hit.mean()
+        for k in KS:
+            rec[f"{name}_p@{k}"] = hit[:k].mean()
+    return rec
+
+
+def ms(x):
+    return f"{np.mean(x):.3f} ± {np.std(x):.3f}"
+
+
+def main(epochs=40):
+    t0 = time.time()
+    df, n_nodes, sizes, *_ = context()
     if "scenario_id" not in df:
         sys.exit("Experiment F needs scenario_id (dataset v3): run with UPI_CONFIG=config_v3.yaml")
-    test = split_masks(df.timestamp)[2].values
-    target = df[test & (df.is_fraud == 1) & df.scenario_id.str.startswith("RING")]
-    groups = {sid: members(g) for sid, g in df[df.scenario_id.str.startswith("RING")].groupby("scenario_id")}
+    seeds = load_config()["seeds"]
+    tr_end, va_end, n_days = split_days(df.timestamp)
+    ring = df.scenario_id.fillna("").str.startswith("RING")
+    target = df[ring & (df.is_fraud == 1) & (df.day >= tr_end)]
+    groups = {sid: members(g) for sid, g in df[ring].groupby("scenario_id")}
+    params = gnn_params()
+    snaps = {d: snapshot(df, n_nodes, sizes, d, params["max_nb"]) for d in range(n_days)}
+    tens = {d: day_tensors(df, d) for d in range(n_days)}
+    saved = pd.read_csv(path("data", "gnn_preds")).set_index("txn_id")
 
-    res = []
-    for r in target.itertuples():
-        ex = explain(r.txn_id)
-        names, own = ex["names"], set(ex["centres"])
-        best = {}
-        for i, j, s in ex["edges"]:
-            for n in (i, j):
-                if n not in own:
-                    best[n] = max(best.get(n, 0.0), s)
-        if not best:
-            continue
-        cand = sorted(best, key=lambda n: -best[n])
-        strict, broad = groups[r.scenario_id]
-        rec = dict(txn_id=r.txn_id, scenario=r.fraud_scenario, n_cand=len(cand), prob=ex["prob"])
-        for name, ms in (("strict", strict), ("broad", broad)):
-            hit = np.array([names[n] in ms for n in cand])
-            rec[f"{name}_base"] = hit.mean()
-            for k in KS:
-                rec[f"{name}_p@{k}"] = hit[:k].mean()
-        res.append(rec)
+    res, check = [], ""
+    for s in seeds:
+        model, _, m, (iv, pv, it, pt) = run(df, snaps, tens, s, epochs, True, params=params)
+        col = f"gnn_prob_s{s}"
+        if col in saved:
+            ids = df.txn_id.values[np.r_[iv, it]]
+            diff = float(np.nanmax(np.abs(saved.loc[ids, col].values - np.r_[pv, pt])))
+            if s == seeds[0]:
+                check = f"max difference {diff:.2e} over {len(ids):,} validation + test transactions"
+                if diff > 1e-4:
+                    sys.exit(f"seed {s} model does not reproduce gnn_preds.csv ({check}); re-run train_graphsage.py")
+        for r in target.itertuples():
+            rec = score_txn(r, model, groups)
+            if rec is not None:
+                res.append({**rec, "seed": s, "period": "test" if r.day >= va_end else "validation"})
+        print(f"seed {s}: test PR-AUC {m['PR_AUC']:.3f}, {sum(x['seed'] == s for x in res)} transactions "
+              f"({time.time() - t0:.0f}s)", flush=True)
     res = pd.DataFrame(res)
-    print(f"{len(target)} ring transactions in the test period, {len(res)} with a non-empty graph neighbourhood")
 
-    lines = ["| Ground truth | " + " | ".join(f"precision@{k}" for k in KS) + " | random ranking |",
-             "|---|" + "---|" * (len(KS) + 1)]
-    for name, label in (("strict", "ring accounts (strict)"), ("broad", "ring event incl. other victims (broad)")):
-        cells = [f"{res[f'{name}_p@{k}'].mean():.3f}" for k in KS]
-        lines.append(f"| {label} | " + " | ".join(cells) + f" | {res[f'{name}_base'].mean():.3f} |")
-    by_scen = res.groupby("scenario")[[f"strict_p@{k}" for k in KS]].mean().round(3)
-    by_scen.insert(0, "n", res.groupby("scenario").size())
+    def table(sub):
+        per_seed = sub.groupby("seed")
+        lines = ["| Ground truth | " + " | ".join(f"precision@{k}" for k in KS) + " | random ranking |",
+                 "|---|" + "---|" * (len(KS) + 1)]
+        for name, label in (("strict", "ring accounts (strict)"), ("broad", "ring event incl. other victims (broad)")):
+            cells = [ms(per_seed[f"{name}_p@{k}"].mean()) for k in KS]
+            lines.append(f"| {label} | " + " | ".join(cells) + f" | {ms(per_seed[f'{name}_base'].mean())} |")
+        return "\n".join(lines)
+
+    test = res[res.period == "test"]
+    by = test.groupby(["scenario", "seed"])[[f"strict_p@{k}" for k in KS]].mean().groupby("scenario")
+    n_by = test[test.seed == seeds[0]].groupby("scenario").size()
     scen_md = ["| scenario | n | " + " | ".join(f"strict p@{k}" for k in KS) + " |", "|---|---|" + "---|" * len(KS)]
-    scen_md += [f"| {s} | {int(v.n)} | " + " | ".join(f"{v[f'strict_p@{k}']:.3f}" for k in KS) + " |"
-                for s, v in by_scen.iterrows()]
-    body = f"""Test-period fraud transactions of the mule rings (scenario_id RING..): {len(res)} of {len(target)}
-have at least one neighbour in their 2-hop snapshot graph (median {int(res.n_cand.median())} candidate nodes).
-Candidates are ranked by GraphSAGE edge importance (gradient saliency); the snapshot holds only
-edges from earlier days, so same-day forwards are never visible.
+    for sc, g in by:
+        scen_md.append(f"| {sc} | {n_by.get(sc, 0)} | " + " | ".join(ms(g[f"strict_p@{k}"]) for k in KS) + " |")
+    n_test = test[test.seed == seeds[0]]
+    n_all = res[res.seed == seeds[0]]
+    body = f"""Run {datetime.date.today():%d %b %Y}, `ml/graph/experiment_f.py`, mean ± std over GraphSAGE seeds {seeds} (each model
+trained with the deployed settings; seed-42 model vs the saved predictions: {check}).
+Candidates are ranked by GraphSAGE edge importance (gradient saliency); the snapshot holds only edges from earlier
+days, so same-day forwards are never visible.
 
-{chr(10).join(lines)}
+**Test days** ({va_end}-{n_days - 1}): {len(n_test)} mule-ring fraud transactions with at least one neighbour in their
+2-hop snapshot graph (median {int(n_test.n_cand.median())} candidate nodes).
 
-By row type (strict ground truth):
+{table(test)}
+
+By row type (test days, strict ground truth):
 {chr(10).join(scen_md)}
+
+**Validation + test days** ({tr_end}-{n_days - 1}, more transactions; the model never trains on these days):
+{len(n_all)} transactions (median {int(n_all.n_cand.median())} candidate nodes).
+
+{table(res)}
 """
     print(body)
     upsert_section(f"{path('out', 'docs')}/results_gnn.md", "Experiment F - edge importance vs true mule rings", body)
     res.to_csv(f"{path('out', 'docs')}/results_experiment_f.csv", index=False)
+    print(f"total {time.time() - t0:.0f}s")
 
 
 if __name__ == "__main__":

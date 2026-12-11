@@ -8,6 +8,7 @@ Run from the repo root:
     python ml/run_all.py --skip gnn                       (skip the slow GraphSAGE step, reuse gnn_preds.csv)
     python ml/run_all.py --only precheck,check            (just some steps)
 
+GraphSAGE tuning is not a step (slow, about 40 min on v3): UPI_CONFIG=config_v3.yaml python ml/graph/tune_graphsage.py
 Experiment H (retraining loop) uses its own data stream: UPI_CONFIG=config_v3_stream.yaml python ml/retrain.py --experiment
 The dataset and the feature files are NOT regenerated (they are fixed inputs); see ml/generate_v*.py and
 ml/features/build_features.py for those. Each step's output goes to the console and to <docs>/run_all.log.
@@ -29,6 +30,8 @@ STEPS = [  # (name, script, what it writes)
     ("precheck", "ml/train_precheck_model.py", "xgb_precheck.joblib + cat_precheck.joblib"),
     ("categorizer", "ml/categorize/train_categorizer.py", "Experiment I + cat_text / cat_full"),
     ("gnn", "ml/graph/train_graphsage.py", "Experiment C (GraphSAGE) + gnn_preds.csv"),
+    ("explanations", "ml/graph/explanation_quality.py", "edge-explanation quality per fraud scenario"),
+    ("graph_examples", "ml/graph/draw_example_graph.py", "example fraud subgraphs for the report"),
     ("fusion", "ml/fusion.py", "Experiment D (fusion)"),
     ("fusion_live", "ml/fusion_live.py", "fusion_precheck / fusion_full.joblib for the API + results_live_graph"),
     ("precision_at_k", "ml/evaluation/precision_at_k.py", "Experiment E (precision@k)"),

@@ -7,13 +7,20 @@ Combines (1) Pareekshit's evidence subgraph (ml/graph/evidence.py, uses only ear
     (fusion weights, calibration and thresholds from ml/fusion_live.py: <models>/fusion_<kind>.joblib).
 If torch or the GraphSAGE model is missing, the app still works: no importance, and the checks use the
 XGBoost-only score. /api/health (graph_score) says which, and why.
-Importance costs ~35 ms mean / ~80 ms p95 per check (docs/results_graph_speed.md); GRAPH_IMPORTANCE=0 turns it off.
+Edge importance is NOT computed inside a check: it costs tens of ms (p95 149 ms on v3, docs/results_latency.md) and
+would slow the checks around it. importance_for_txn() computes it only when the graph view asks for it
+(GET /api/graph-importance/{txn_id}), with a small LRU cache; the output is the same as the old inline version
+(ml/evaluation/importance_parity.py). GRAPH_IMPORTANCE=0 turns it off.
 
 Live score: the GraphSAGE embeddings of the graph before a day are computed once per day in a background thread
 (~0.2 s on v2, ~0.5 s on v3) and cached; a check then runs only the small head network (~0.3 ms). The current
 graph (all stored history) is prepared at start-up. A check whose day is not prepared yet, or whose graph score
 takes longer than GRAPH_SCORE_BUDGET_MS (default 50), falls back to XGBoost alone and is counted in /api/health.
 GRAPH_SCORE=0 turns the live score off.
+Replays of past days (dashboard): the embeddings of every test-period day are prepared in the background after
+"now" is ready (GRAPH_PREPARE_TEST=0 turns that off), and the cache holds the whole test period plus "now"
+(GRAPH_CACHE_DAYS overrides the number of days; "now" is pinned and never evicted). Before, the cache held 8 days,
+so most replays spread over the test period fell back to XGBoost alone.
 """
 import os
 import sys
@@ -51,14 +58,34 @@ else:
         IMPORTANCE_ERROR = f"{type(e).__name__}: {e}"    # shown in /api/health, so a broken install is not silent
 
 
-def evidence_for_txn(txn_id: str):
-    if INDEX is None or txn_id not in EVENTS.index:
-        return None
-    ev = INDEX.build(txn_id)
+IMPORTANCE_CACHE_SIZE = int(os.environ.get("GRAPH_IMPORTANCE_CACHE", "256"))
+_imp_cache: "dict[str, dict]" = {}                     # txn_id -> raw edge_importance() result, insertion = LRU order
+_imp_lock = threading.Lock()
+_imp_compute = threading.Lock()                       # edge_importance sets masks on the shared model: one at a time
+
+
+def _importance_raw(txn_id: str) -> dict:
+    """edge_importance(txn_id, top=40), cached: it is a pure function of the transaction (graph of days < its day)."""
+    with _imp_lock:
+        hit = _imp_cache.pop(txn_id, None)
+        if hit is not None:
+            _imp_cache[txn_id] = hit
+            return hit
+    with _imp_compute:
+        imp = edge_importance(txn_id, top=40)
+    with _imp_lock:
+        _imp_cache[txn_id] = imp
+        while len(_imp_cache) > IMPORTANCE_CACHE_SIZE:
+            _imp_cache.pop(next(iter(_imp_cache)))
+    return imp
+
+
+def _attach_importance(ev: dict, txn_id: str) -> dict:
+    """Adds importance_available, per-edge importance and graphsage_prob to an evidence dict (same as before)."""
     ev["importance_available"] = False
     if HAS_IMPORTANCE:
         try:
-            imp = edge_importance(txn_id, top=40)
+            imp = _importance_raw(txn_id)
             lookup = {frozenset((e["source"], e["target"])): e["importance"] for e in imp["top_edges"]}
             for e in ev["edges"]:
                 e["importance"] = lookup.get(frozenset((e["source"], e["target"])))
@@ -67,6 +94,34 @@ def evidence_for_txn(txn_id: str):
         except Exception as ex:                          # noqa: BLE001
             ev["importance_error"] = f"{type(ex).__name__}: {ex}"
     return ev
+
+
+def evidence_for_txn(txn_id: str, importance: bool = False):
+    """Evidence subgraph (~1 ms). Edge importance only if asked (importance=True); the graph view gets it from
+    importance_for_txn() instead, so a check never waits for it."""
+    if INDEX is None or txn_id not in EVENTS.index:
+        return None
+    ev = INDEX.build(txn_id)
+    if importance:
+        return _attach_importance(ev, txn_id)
+    ev["importance_available"] = False
+    ev["importance_on_request"] = HAS_IMPORTANCE      # the graph view can ask GET /api/graph-importance/{txn_id}
+    return ev
+
+
+def importance_for_txn(txn_id: str):
+    """Edge importance for the graph view: {txn_id, importance_available, graphsage_prob, edges, [importance_error]}.
+    edges = the evidence edges of evidence_for_txn() with "importance" filled in, in the same order."""
+    if INDEX is None or txn_id not in EVENTS.index:
+        return None
+    ev = _attach_importance(INDEX.build(txn_id), txn_id)
+    out = {k: ev[k] for k in ("txn_id", "importance_available", "edges")}
+    for k in ("graphsage_prob", "importance_error"):
+        if k in ev:
+            out[k] = ev[k]
+    if not HAS_IMPORTANCE:
+        out["importance_error"] = IMPORTANCE_ERROR
+    return out
 
 
 def evidence_for_vpa(vpa: str):
@@ -78,7 +133,8 @@ def evidence_for_vpa(vpa: str):
 
 # ---------------- live GraphSAGE score (fused into /api/precheck and /api/analyze-txn) ----------------
 BUDGET_MS = float(os.environ.get("GRAPH_SCORE_BUDGET_MS", "50"))
-GNN = {"state": "off", "error": None, "calls": 0, "used": 0, "fallbacks": Counter(), "prepare_s": []}
+GNN = {"state": "off", "error": None, "calls": 0, "used": 0, "fallbacks": Counter(), "prepare_s": [],
+       "test_days": 0, "test_prepared_s": None}
 SCORER, FUSION = None, {}
 _LAT = deque(maxlen=2000)
 _POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="graph-score")   # one day at a time
@@ -96,8 +152,23 @@ def _init():
         if not FUSION:
             raise FileNotFoundError("no fusion_*.joblib (run: python ml/fusion_live.py)")
         SCORER = GraphScorer(path("data", "raw"))
-        GNN["prepare_s"].append(round(SCORER.prepare(SCORER.t0 + np.timedelta64(SCORER.n_days, "D")), 3))
+        from config import split_days
+        va_end = split_days(SCORER.df.timestamp)[1]
+        test_days = list(range(va_end, SCORER.n_days))
+        SCORER.keep = int(os.environ.get("GRAPH_CACHE_DAYS", len(test_days)))
+        now = SCORER.t0 + np.timedelta64(SCORER.n_days, "D")
+        SCORER.pin(now)                                  # live checks ("now") always find their day
+        GNN["prepare_s"].append(round(SCORER.prepare(now), 3))
         GNN.update(state="ready", error=None)
+        if os.environ.get("GRAPH_PREPARE_TEST", "1") != "0":
+            GNN["test_days"] = len(test_days)
+            t = time.perf_counter()
+            with _PLOCK:
+                _PENDING.update(test_days)
+            futs = [_POOL.submit(_prepare_job, SCORER.t0 + np.timedelta64(d, "D")) for d in test_days]
+            for f in futs:
+                f.result()
+            GNN["test_prepared_s"] = round(time.perf_counter() - t, 2)
     except Exception as e:                               # noqa: BLE001 - torch / model / fusion missing -> XGBoost only
         GNN.update(state="error", error=f"{type(e).__name__}: {e}")
 
@@ -115,6 +186,15 @@ def wait_ready(timeout: float = 300) -> bool:
     while GNN["state"] == "loading" and time.time() - t < timeout:
         time.sleep(0.2)
     return GNN["state"] == "ready"
+
+
+def wait_test_prepared(timeout: float = 600) -> bool:
+    """For scripts: wait until the start-up preparation of the test-period days is done."""
+    t = time.time()
+    while GNN["state"] in ("loading", "ready") and GNN["test_days"] and GNN["test_prepared_s"] is None \
+            and time.time() - t < timeout:
+        time.sleep(0.2)
+    return GNN["test_prepared_s"] is not None
 
 
 def _prepare_job(d_ts):
@@ -213,4 +293,6 @@ def graph_info() -> dict:
             "fusion": {k: {"w": v["w"], "version": v["version"], "thresholds": v["thresholds"]} for k, v in FUSION.items()},
             "score_ms_p50_p95": [round(float(np.percentile(lat, q)), 3) for q in (50, 95)] if lat is not None else None,
             "days_cached": len(SCORER.cache) if SCORER else 0,
+            "cache_mb": round(SCORER.cache_bytes() / 2**20, 1) if SCORER else 0,
+            "test_days_prepared_in_s": GNN["test_prepared_s"],
             "embedding_refresh_s": GNN["prepare_s"][-5:]}

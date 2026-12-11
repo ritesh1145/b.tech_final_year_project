@@ -28,6 +28,8 @@ export async function analyzeSms(smsText) {
 }
 
 export const analyzeTxn = (txnId) => get(`/api/analyze-txn/${txnId}`);
+// GraphSAGE edge importance for the graph view (slow, so not part of the check; computed on request).
+export const getGraphImportance = (txnId) => get(`/api/graph-importance/${encodeURIComponent(txnId)}`);
 // Check a payment BEFORE the PIN. 503 = feature store still loading after a restart (retry in a few seconds).
 export async function precheck(payment) {
   const res = await fetch(`${BASE}/api/precheck`, {

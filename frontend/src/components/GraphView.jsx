@@ -1,6 +1,9 @@
 // Dependency-free SVG view of the graph around one transaction.
 // Red edge = pushed the GraphSAGE score UP, green = pulled it DOWN (thickness = size), grey = no importance computed.
 // Red node = a payee that users reported or confirmed as fraud (node.suspicious, from /api/graph/{vpa}).
+import { useEffect, useState } from "react";
+import { getGraphImportance } from "../services/api";
+
 const COLOR = { user: "#5dade2", vpa: "#f0a030", device: "#58d68d", suspicious: "#d63a2f" };
 
 function layout(g) {
@@ -22,8 +25,22 @@ function layout(g) {
   return pos;
 }
 
-export default function GraphView({ graph }) {
-  if (!graph || !graph.edges?.length) return null;
+export default function GraphView({ graph: evidence }) {
+  // Edge importance is not part of the check (it is slow); fetch it only when the user asks for it.
+  const [imp, setImp] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { setImp(null); setError(""); }, [evidence?.txn_id]);
+  if (!evidence || !evidence.edges?.length) return null;
+  const graph = imp ? { ...evidence, edges: imp.edges, graphsage_prob: imp.graphsage_prob,
+                        importance_available: imp.importance_available } : evidence;
+  const loadImportance = () => {
+    setLoading(true); setError("");
+    getGraphImportance(evidence.txn_id)
+      .then((r) => (r.importance_available ? setImp(r) : setError(r.importance_error || "not available")))
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  };
   const pos = layout(graph);
   const type = Object.fromEntries(graph.nodes.map((n) => [n.id, n.suspicious ? "suspicious" : n.type]));
   const anySuspicious = graph.nodes.some((n) => n.suspicious);
@@ -69,7 +86,10 @@ export default function GraphView({ graph }) {
         dashed = earlier activity.
         {graph.importance_available
           ? ` Edge numbers show how much each link changed GraphSAGE's fraud probability (GraphSAGE says ${(graph.graphsage_prob * 100).toFixed(0)}%). When that probability is already near 0 or 100%, removing one link changes little, so the numbers can be near zero.`
-          : " Edge importance needs torch + torch_geometric (optional)."}
+          : evidence.importance_on_request
+            ? <> <button className="small" onClick={loadImportance} disabled={loading}>
+                {loading ? "Computing edge importance…" : "Show edge importance"}</button>{error && ` (${error})`}</>
+            : " Edge importance needs torch + torch_geometric (optional)."}
       </p>
     </div>
   );

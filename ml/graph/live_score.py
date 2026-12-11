@@ -84,7 +84,9 @@ class LiveScorer:
 class GraphScorer:
     """In-process GraphSAGE score with the same snapshot rule as training: a check at time ts sees the graph of
     all transactions on days before ts's day (days counted from the first transaction, as in train_graphsage).
-    A time after the data uses the whole history. Embeddings are cached per day (the last `keep` days)."""
+    A time after the data uses the whole history. Embeddings are cached per day: the last `keep` days used, plus the
+    days in `pinned` (e.g. "now"), which are never evicted. The cache only decides what is kept, never the values:
+    a day's embeddings are the same whenever they are computed."""
 
     def __init__(self, raw=None, model=None, keep=8):
         self.df, self.n_nodes, self.sizes = load(raw) if raw else load()
@@ -98,7 +100,7 @@ class GraphScorer:
             self.idx["vpa"].update(zip(df.user_vpa, df.own))
         self.t0 = df.timestamp.min()
         self.n_days = int(df.day.max()) + 1
-        self.keep, self.cache, self.lock = keep, OrderedDict(), threading.Lock()
+        self.keep, self.cache, self.lock, self.pinned = keep, OrderedDict(), threading.Lock(), set()
 
     def day(self, ts):
         """Snapshot day for a check at ts: edges from days < this day are visible."""
@@ -119,9 +121,17 @@ class GraphScorer:
         h = embed(self.model, x, ei).numpy().astype("<f4")
         with self.lock:
             self.cache[d] = h
-            while len(self.cache) > self.keep:
-                self.cache.popitem(last=False)
+            while len(self.cache) > self.keep + len(self.pinned & set(self.cache)):
+                old = next(k for k in self.cache if k not in self.pinned)
+                del self.cache[old]
         return time.perf_counter() - t
+
+    def pin(self, ts):
+        """Never evict ts's day (e.g. the current day used by live checks)."""
+        self.pinned.add(self.day(ts))
+
+    def cache_bytes(self):
+        return int(sum(h.nbytes for h in self.cache.values()))
 
     def _node(self, h, kind, key):
         i = self.idx[kind].get(key)
