@@ -30,7 +30,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!Prefs.signedIn(this)) {                         // every check belongs to an account
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
         setContentView(R.layout.activity_main)
+        findViewById<TextView>(R.id.account).text = getString(
+            R.string.signed_in_as, Prefs.name(this).ifBlank { Prefs.email(this) }, Prefs.role(this))
+        findViewById<Button>(R.id.btnSignOut).setOnClickListener {
+            val api = Api.of(this)
+            io.execute { api.signOut() }
+            Prefs.signOut(this)
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+        }
         Notifier.ensureChannel(this)
         status = findViewById(R.id.status)
         protection = findViewById(R.id.protectionStatus)
@@ -86,6 +100,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             val app = appChoice.selectedItemPosition.takeIf { it > 0 }?.let { UpiApps.NAMES[it - 1] }
             Prefs.save(this, server.text.toString(), user.text.toString(), device.text.toString(), hindi.isChecked, app)
+            val api = Api.of(this)
+            val (u, d) = Prefs.userId(this) to Prefs.deviceId(this)
+            io.execute { api.updateProfile(u, d) }          // the server checks payments as this user id
             Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
             refreshStatus()
         }
@@ -93,6 +110,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!Prefs.signedIn(this)) return
         refreshStatus()
         refreshProtection()
     }
@@ -131,7 +149,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStatus() {
         status.setText(R.string.connecting)
-        val api = Api(Prefs.server(this))
+        val api = Api.of(this)
         val server = Prefs.server(this)
         io.execute {
             val h = api.health()

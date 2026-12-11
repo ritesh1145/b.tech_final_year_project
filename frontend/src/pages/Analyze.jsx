@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { analyzeSms, analyzeTxn, getSamples, getHistory, precheck } from "../services/api";
 import RiskCard from "../components/RiskCard";
 import { BAND_COLORS, bandOf } from "../constants";
+import { useAuth } from "../auth";
 
 const EXAMPLES = [
   "Rs.450.00 debited from A/c XX1234 to VPA swiggy@icici on 02-04-26. UPI Ref No 123456789012. -HDFC",
@@ -21,6 +22,8 @@ const PAYMENTS = [
 const EMPTY_PAYMENT = { user_id: "", payee_vpa: "", amount: "", channel: "qr", app: "GPay", device_id: "", text: "" };
 
 export default function Analyze() {
+  const { user, can } = useAuth();
+  const staff = can("analyst");          // analysts may check as any dataset user and replay transactions
   const [pay, setPay] = useState(EMPTY_PAYMENT);
   const [sms, setSms] = useState("");
   const [result, setResult] = useState(null);
@@ -32,8 +35,8 @@ export default function Analyze() {
   const refreshHistory = () => getHistory().then(setHistory).catch(() => {});
   useEffect(() => {
     refreshHistory();
-    getSamples().then(setSamples).catch(() => {});
-  }, []);
+    if (staff) getSamples().then(setSamples).catch(() => {});
+  }, [staff]);
 
   async function run(fn) {
     setError("");
@@ -42,7 +45,7 @@ export default function Analyze() {
       setResult(await fn());
       refreshHistory();
     } catch (e) {
-      setError(e.message.startsWith("The feature store") ? e.message
+      setError(e.message.startsWith("The feature store") || e.status ? e.message
         : "Could not reach the backend, or the model is not loaded. Is uvicorn running on port 8000?");
     } finally {
       setLoading(false);
@@ -51,8 +54,12 @@ export default function Analyze() {
 
   const setField = (k) => (e) => setPay({ ...pay, [k]: e.target.value });
   const handlePrecheck = () => {
-    if (!pay.user_id.trim() || !pay.payee_vpa.includes("@") || !(Number(pay.amount) > 0)) {
-      setError("Enter a user id, a payee UPI id (with @) and an amount.");
+    if ((staff && !pay.user_id.trim()) || !pay.payee_vpa.includes("@") || !(Number(pay.amount) > 0)) {
+      setError(staff ? "Enter a user id, a payee UPI id (with @) and an amount." : "Enter a payee UPI id (with @) and an amount.");
+      return;
+    }
+    if (!staff && !user.upi_user_id) {
+      setError("Set your UPI user id under My account first (demo users U0001-U1000).");
       return;
     }
     const body = { ...pay, amount: Number(pay.amount), text: pay.text || null, device_id: pay.device_id || null };
@@ -88,6 +95,7 @@ export default function Analyze() {
       </div>
       </div>
 
+      {staff && (
       <div className="card step">
       <div className="step-head"><span className="step-num">2</span><h3>Replay a transaction <span className="muted small">full-context model + graph</span></h3></div>
       <select defaultValue="" disabled={loading || samples.length === 0}
@@ -100,12 +108,15 @@ export default function Analyze() {
         ))}
       </select>
       </div>
+      )}
 
       <div className="card step">
-      <div className="step-head"><span className="step-num">3</span><h3>Check a payment before paying <span className="muted small">pre-payment model</span></h3></div>
+      <div className="step-head"><span className="step-num">{staff ? 3 : 2}</span><h3>Check a payment before paying <span className="muted small">pre-payment model</span></h3></div>
       <p className="muted small">Live history and network features from the feature store + the payment details. No SMS needed.</p>
       <div className="pc-grid">
-        <input placeholder="User id (e.g. U0042)" value={pay.user_id} onChange={setField("user_id")} />
+        {staff
+          ? <input placeholder="User id (e.g. U0042)" value={pay.user_id} onChange={setField("user_id")} />
+          : <input disabled value={`Paying as ${user.upi_user_id || "(set UPI user id)"}`} />}
         <input placeholder="Payee UPI id" value={pay.payee_vpa} onChange={setField("payee_vpa")} />
         <input placeholder="Amount (Rs)" type="number" min="1" value={pay.amount} onChange={setField("amount")} />
         <select value={pay.channel} onChange={setField("channel")}>
@@ -129,7 +140,7 @@ export default function Analyze() {
       {error && <p className="error">{error}</p>}
       {result && <RiskCard result={result} onSaved={refreshHistory} />}
 
-      <h3>Recent checks</h3>
+      <h3>{staff ? "Recent checks" : "Your recent checks"}</h3>
       {history.length === 0 && <p className="muted small">Nothing yet.</p>}
       {history.map((h) => (
         <div key={h.id} className="hist" style={{ "--hist-color": BAND_COLORS[bandOf(h)] }} onClick={() => setResult(h)}>

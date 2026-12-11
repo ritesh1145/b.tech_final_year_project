@@ -176,3 +176,31 @@ button.btn-fraud { background: #d63a2f; }
   .meter b { width: 62px; height: 62px; font-size: 20px; }
   .card.side { max-width: none; width: 100%; }
 }
+
+/* ---------------- accounts ---------------- */
+.nav-user { margin-left: auto; display: flex !important; align-items: center; gap: 8px; }
+.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--brand); color: #fff; display: inline-grid;
+          place-items: center; font-weight: 700; font-size: 18px; flex: none; }
+.avatar.sm { width: 24px; height: 24px; font-size: 12px; background: #3d4d68; }
+.role { font-size: 11px; font-weight: 700; border-radius: 10px; padding: 1px 8px; text-transform: uppercase; letter-spacing: .03em;
+        background: #e8edf4; color: #34507f; }
+.nav .role { background: rgba(255,255,255,.12); color: #d5dce8; }
+.role-admin { background: #f3e9d7; color: #7a5212; }
+.role-analyst { background: #e3efe8; color: #2f6648; }
+.account-head { display: flex; gap: 14px; align-items: center; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.form-grid label, .auth-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.form-grid input, .auth-form input { padding: 10px; border: 1px solid #cfd6e3; border-radius: 10px; font-size: 14px; background: #fbfcfe;
+                                     font-weight: 400; }
+.ok { color: var(--low); }
+.auth-wrap { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 14px; }
+.auth-card { width: 100%; max-width: 400px; padding: 28px 26px; }
+.auth-card h2 { margin: 18px 0 12px; font-size: 22px; }
+.auth-brand { display: flex; gap: 10px; align-items: center; font-size: 18px; }
+.auth-form { display: flex; flex-direction: column; gap: 12px; }
+.auth-form button { margin-top: 4px; padding: 11px; }
+.auth-form p { margin: 0; }
+.auth-switch { text-align: center; margin: 16px 0 0; }
+.auth-switch a { color: var(--brand); font-weight: 600; }
+.auth-foot { max-width: 400px; text-align: center; }
+@media (max-width: 640px) { .nav-user { margin-left: 8px; } }

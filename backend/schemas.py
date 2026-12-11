@@ -92,3 +92,34 @@ class AlertMessage(BaseModel):
 
 class ActionIn(BaseModel):
     action: Literal["cancelled", "paid_anyway", "ignored", "reported"]
+
+
+# ---------------- accounts (services/auth.py) ----------------
+class RegisterIn(BaseModel):
+    email: str
+    password: str
+    name: str = ""
+    upi_user_id: str = ""                 # the payer id the checks use (demo: a user of the synthetic dataset)
+    device_id: str = ""
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class ProfileIn(BaseModel):
+    name: Optional[str] = None
+    upi_user_id: Optional[str] = None
+    device_id: Optional[str] = None
+
+
+class PasswordIn(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class AdminUserIn(BaseModel):
+    role: Optional[Literal["user", "analyst", "admin"]] = None
+    active: Optional[bool] = None
+

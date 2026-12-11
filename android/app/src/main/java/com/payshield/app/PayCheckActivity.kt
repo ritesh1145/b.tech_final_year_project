@@ -56,7 +56,7 @@ class PayCheckActivity : AppCompatActivity() {
     private lateinit var btnContinue: Button
     private lateinit var btnReport: Button
 
-    private val api get() = Api(Prefs.server(this))
+    private val api get() = Api.of(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

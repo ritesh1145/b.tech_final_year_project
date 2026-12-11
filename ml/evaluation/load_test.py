@@ -12,6 +12,7 @@ environment:  set LOCUST to its path (default: "locust" on PATH).
 import argparse
 import json
 import os
+os.environ.setdefault("AUTH", "off")   # experiments call the API without an account (services/auth.py)
 import platform
 import subprocess
 import sys

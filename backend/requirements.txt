@@ -16,3 +16,4 @@ fakeredis   # in-memory fallback when Redis is not running
 # optional - only for GraphSAGE edge importance (the app works without them):
 # torch
 # torch_geometric
+argon2-cffi   # password hashing for accounts (services/auth.py)

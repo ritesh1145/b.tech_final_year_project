@@ -7,6 +7,22 @@
     <string name="open_dashboard">Open dashboard (alerts, history, graph, trends)</string>
     <string name="dashboard_offline">Couldn\'t open the dashboard at %1$s.\n\nStart the backend with --host 0.0.0.0, build the dashboard once (npm run build in frontend), and check the server address in Settings.</string>
     <string name="retry">Try again</string>
+
+    <!-- accounts -->
+    <string name="sign_in">Sign in</string>
+    <string name="create_account">Create account</string>
+    <string name="sign_out">Sign out</string>
+    <string name="signed_in_as">%1$s · %2$s</string>
+    <string name="hint_email">Email</string>
+    <string name="hint_password">Password</string>
+    <string name="hint_password2">Repeat password</string>
+    <string name="hint_name">Your name</string>
+    <string name="to_register">New here? Create an account</string>
+    <string name="to_sign_in">Already have an account? Sign in</string>
+    <string name="pw_rule">At least 8 characters, with letters and numbers. The first account on a server becomes its admin.</string>
+    <string name="pw_mismatch">The two passwords are not the same</string>
+    <string name="signing_in">Please wait…</string>
+    <string name="login_note">Your account keeps your checks, feedback and reports on the PayShield server. Sign in on the same server address as the dashboard.</string>
     <string name="channel_alerts">Fraud warnings</string>
 
     <!-- home -->

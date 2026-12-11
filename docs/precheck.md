@@ -11,7 +11,7 @@ POST /api/precheck
 ```
 | field | required | meaning |
 |---|---|---|
-| user_id, payee_vpa, amount | yes | payer, UPI id being paid, amount in Rs |
+| user_id, payee_vpa, amount | yes | payer, UPI id being paid, amount in Rs. Since 11 Dec 2026 the call needs a signed-in account: a normal user is always checked as the UPI user id linked to the account (their `user_id` is ignored if one is linked); analysts and admins may pass any dataset user |
 | channel | no (manual) | qr / link / collect / manual |
 | app, device_id | no | UPI app and phone; used by the app and "accounts on this device" features |
 | user_vpa | no | payer's own UPI id (v3 data: tracks money a payee sends on) |

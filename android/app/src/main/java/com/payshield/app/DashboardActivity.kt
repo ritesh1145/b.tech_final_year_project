@@ -66,7 +66,9 @@ class DashboardActivity : AppCompatActivity() {
                 if (web.canGoBack()) web.goBack() else finish()
             }
         })
-        if (savedInstanceState == null) web.loadUrl("$server/") else web.restoreState(savedInstanceState)
+        // the token goes in the #fragment (never sent to the server or logged); the dashboard keeps it and removes it
+        val start = Prefs.token(this)?.let { "$server/#token=$it" } ?: "$server/"
+        if (savedInstanceState == null) web.loadUrl(start) else web.restoreState(savedInstanceState)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

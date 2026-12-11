@@ -17,15 +17,17 @@ from typing import Optional
 os.environ.setdefault("UPI_CONFIG", "config_v3.yaml")   # must be set before the services read the config
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from schemas import ActionIn, AlertMessage, AnalyzeResponse, Factor, FeedbackIn, ParsedSMS, PrecheckIn, ReportVpaIn, SMSRequest
+from schemas import (ActionIn, AdminUserIn, AlertMessage, AnalyzeResponse, Factor, FeedbackIn, LoginIn, ParsedSMS,
+                     PasswordIn, PrecheckIn, ProfileIn, RegisterIn, ReportVpaIn, SMSRequest)
 from services.sms_parser import parse_sms
 from services.scoring import score_sms, band as rule_band, MODEL_VERSION as RULE_VERSION
 from services.ml_service import SERVICE
-from services import graph_service, category_service, storage, results_service, features, precheck_service
+from services import graph_service, category_service, storage, results_service, features, precheck_service, auth
+from services.auth import current_account, require, is_staff
 
 log = logging.getLogger("upi")
 
@@ -73,7 +75,8 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="UPI Fraud XAI API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="PayShield API", version="0.5.0", lifespan=lifespan)
+USER, ANALYST, ADMIN = Depends(require("user")), Depends(require("analyst")), Depends(require("admin"))
 # The Vite dev server (port 5173) may be opened from another device on the network, e.g. http://<laptop-ip>:5173
 app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://[^/]+:5173",
                    allow_methods=["*"], allow_headers=["*"])
@@ -87,13 +90,27 @@ def _alert(result: AnalyzeResponse, sms_text: str, payee: Optional[str], created
                         sms_preview=(sms_text or "")[:80], payee_vpa=payee).model_dump()
 
 
-def _store(result: AnalyzeResponse, *, mode, sms_text, user_id, payee, features, t0, txn_id=None):
+def _payer(u: dict, requested: Optional[str]) -> Optional[str]:
+    """Payer id used for the live features. A user always checks as their own linked UPI user id (if set);
+    analysts and admins may check as any user (demo payments on the dashboard)."""
+    return (requested or u.get("upi_user_id") or None) if is_staff(u) else (u.get("upi_user_id") or requested)
+
+
+def _owned(pred_id: str, u: dict):
+    """404 unless the check exists and is this account's (analysts and admins see every check)."""
+    o = storage.owner(pred_id)
+    if o is None or (not is_staff(u) and o != u["account_id"]):
+        raise HTTPException(status_code=404, detail="unknown pred_id")
+
+
+def _store(result: AnalyzeResponse, *, mode, sms_text, user_id, payee, features, t0, txn_id=None, account=None):
     """Saves the prediction with its feature snapshot, SHAP reasons and (for 7 days) the raw SMS,
     then pushes Medium-or-higher checks to the live alerts page."""
     result.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
     created_at = storage.save_prediction(result.id, result.model_dump(), mode=mode, user_id=user_id, payee=payee,
                                          features=features, sms_text=sms_text, txn_id=txn_id,
-                                         latency_ms=result.latency_ms)
+                                         latency_ms=result.latency_ms,
+                                         account_id=(account or {}).get("account_id"))
     if result.risk_band in ALERT_BANDS or result.severity in ALERT_BANDS:
         try:
             manager.publish(_alert(result, sms_text, payee, created_at or storage.now()))
@@ -115,19 +132,19 @@ def health():
             "graph_evidence": graph_service.EVENTS is not None,
             "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE, "graph_importance_error": graph_service.IMPORTANCE_ERROR or None,
             "storage": storage.info(), "precheck": precheck_service.info(), "graph_score": graph_service.graph_info(),
-            "config": os.environ["UPI_CONFIG"],
+            "config": os.environ["UPI_CONFIG"], "auth": auth.info(),
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
 
 
 @app.get("/api/drift")
-def drift_report(limit: int = 500):
+def drift_report(limit: int = 500, _u: dict = ANALYST):
     """PSI per feature and of the XGBoost precheck score: the last `limit` stored checks vs the live model's
     validation days (reference from `python ml/retrain.py --reference`). Levels: stable < 0.10 <= warning < 0.25 <= drift."""
     return precheck_service.drift_report(limit)
 
 
 @app.post("/api/analyze-sms", response_model=AnalyzeResponse)
-def analyze_sms(req: SMSRequest):
+def analyze_sms(req: SMSRequest, u: dict = USER):
     t0 = time.perf_counter()
     if not req.sms_text.strip():
         raise HTTPException(status_code=422, detail="sms_text is empty")
@@ -149,19 +166,19 @@ def analyze_sms(req: SMSRequest):
                                  top_factors=factors, explanation_method="rules (models not loaded)",
                                  model_version=RULE_VERSION, payee_reputation=storage.entity_risk(parsed.vpa))
         features = {}
-    return _store(result, mode="text_only", sms_text=req.sms_text, user_id=req.user_id, payee=parsed.vpa,
-                  features=features, t0=t0)
+    return _store(result, mode="text_only", sms_text=req.sms_text, user_id=_payer(u, req.user_id), payee=parsed.vpa,
+                  features=features, t0=t0, account=u)
 
 
 @app.get("/api/samples")
-def samples():
+def samples(_u: dict = ANALYST):
     if not SERVICE.ready:
         raise HTTPException(status_code=503, detail=f"models not loaded: {SERVICE.error}")
     return SERVICE.samples()
 
 
 @app.get("/api/analyze-txn/{txn_id}", response_model=AnalyzeResponse)
-def analyze_txn(txn_id: str, importance: bool = False):
+def analyze_txn(txn_id: str, importance: bool = False, u: dict = ANALYST):
     """Full-context check of a stored transaction. GraphSAGE edge importance is left out (it is slow); the graph
     view asks GET /api/graph-importance/{txn_id}. importance=true puts it inline, as before."""
     t0 = time.perf_counter()
@@ -192,11 +209,11 @@ def analyze_txn(txn_id: str, importance: bool = False):
                                            "user_id": r.user_id, "receiver_vpa": payee},
                              payee_reputation=storage.entity_risk(payee), **cat)
     return _store(result, mode="full_context", sms_text=r.sms_text, user_id=r.user_id, payee=payee,
-                  features=X.iloc[0][SERVICE.full["features"]].to_dict(), t0=t0, txn_id=txn_id)
+                  features=X.iloc[0][SERVICE.full["features"]].to_dict(), t0=t0, txn_id=txn_id, account=u)
 
 
 @app.get("/api/graph-importance/{txn_id}")
-def graph_importance(txn_id: str):
+def graph_importance(txn_id: str, _u: dict = ANALYST):
     """GraphSAGE edge importance for the graph view of one transaction (computed on request, cached)."""
     out = graph_service.importance_for_txn(txn_id)
     if out is None:
@@ -206,7 +223,7 @@ def graph_importance(txn_id: str):
 
 # ---------------- pre-payment check (Phase 3 + 4) ----------------
 @app.post("/api/precheck", response_model=AnalyzeResponse)
-def precheck(req: PrecheckIn):
+def precheck(req: PrecheckIn, u: dict = USER):
     """Score a payment BEFORE the PIN: payment details + live history and graph features from the Redis feature
     store -> calibrated risk, SHAP reasons, fraud type and advice. The phone app should fail open: if this does
     not answer within ~1 s, warn "couldn't verify" and let the user continue."""
@@ -219,8 +236,11 @@ def precheck(req: PrecheckIn):
     if "@" not in req.payee_vpa:
         raise HTTPException(status_code=422, detail="payee_vpa is not a UPI id")
     pred_id = storage.new_pred_id()
+    payer = _payer(u, req.user_id)
+    if not payer:
+        raise HTTPException(status_code=422, detail="no user id: set your UPI user id in your account")
     p, risk_band, factors, base, feats, graph = precheck_service.score(
-        user_id=req.user_id, payee=req.payee_vpa.strip().lower(), amount=req.amount, channel=req.channel,
+        user_id=payer, payee=req.payee_vpa.strip().lower(), amount=req.amount, channel=req.channel,
         app=req.app, device_id=req.device_id, user_vpa=req.user_vpa, ts=req.timestamp or datetime.now(),
         record=req.record, txn_id=pred_id)
     text = req.text or ""
@@ -236,30 +256,36 @@ def precheck(req: PrecheckIn):
                              model_version=graph["model_version"], graph_score=graph,
                              payee_reputation=storage.entity_risk(req.payee_vpa), **cat)
     summary = f"{req.channel} payment Rs {req.amount:,.0f} to {req.payee_vpa}" + (f": {text}" if text else "")
-    return _store(result, mode="precheck", sms_text=summary, user_id=req.user_id, payee=req.payee_vpa,
-                  features=feats, t0=t0)
+    return _store(result, mode="precheck", sms_text=summary, user_id=payer, payee=req.payee_vpa,
+                  features=feats, t0=t0, account=u)
 
 
 # ---------------- feedback and reports (Phase 6) ----------------
 @app.post("/api/feedback")
-def feedback(fb: FeedbackIn):
-    """Was the warning right, and which fraud type was it really? Attaches a label to the prediction."""
-    doc = storage.save_feedback(fb.pred_id, fb.model_dump(exclude={"pred_id"}))
+def feedback(fb: FeedbackIn, u: dict = USER):
+    """Was the warning right, and which fraud type was it really? Attaches a label to the prediction.
+    Users label their own checks; analysts label any check (source "analyst")."""
+    _owned(fb.pred_id, u)
+    data = fb.model_dump(exclude={"pred_id"})
+    if not is_staff(u) and data["source"] in ("analyst", "bank", "system"):
+        data["source"] = "user"
+    data["account_id"] = u.get("account_id")
+    doc = storage.save_feedback(fb.pred_id, data)
     if doc is None:
         raise HTTPException(status_code=404, detail="unknown pred_id")
     return {"status": "saved", "pred_id": fb.pred_id, "label": fb.label}
 
 
 @app.post("/api/report-vpa")
-def report_vpa(req: ReportVpaIn):
+def report_vpa(req: ReportVpaIn, u: dict = USER):
     """Report a payee: raises its report count and lowers its reputation straight away."""
     if "@" not in req.vpa:
         raise HTTPException(status_code=422, detail="not a UPI id")
-    return {"status": "reported", "entity": storage.report_vpa(req.vpa, req.reason, req.user_id)}
+    return {"status": "reported", "entity": storage.report_vpa(req.vpa, req.reason, _payer(u, req.user_id))}
 
 
 @app.get("/api/entity/{vpa}/risk")
-def entity_risk(vpa: str):
+def entity_risk(vpa: str, _u: dict = USER):
     e = storage.entity_risk(vpa)
     if e is None:
         return {"vpa": vpa, "known": False, "reputation": 1.0, "reports": 0, "confirmed_fraud": 0}
@@ -268,15 +294,17 @@ def entity_risk(vpa: str):
 
 @app.patch("/api/predictions/{pred_id}/action")
 @app.post("/api/predictions/{pred_id}/action")    # POST too: Android's HttpURLConnection cannot send PATCH
-def prediction_action(pred_id: str, req: ActionIn):
+def prediction_action(pred_id: str, req: ActionIn, u: dict = USER):
     """What the user did after the warning (cancelled, paid anyway, ...)."""
+    _owned(pred_id, u)
     if not storage.set_action(pred_id, req.action):
         raise HTTPException(status_code=404, detail="unknown pred_id")
     return {"status": "saved", "pred_id": pred_id, "action": req.action}
 
 
 @app.get("/api/predictions/{pred_id}")
-def prediction(pred_id: str):
+def prediction(pred_id: str, u: dict = USER):
+    _owned(pred_id, u)
     p = storage.get_prediction(pred_id)
     if p is None:
         raise HTTPException(status_code=404, detail="unknown pred_id")
@@ -284,26 +312,31 @@ def prediction(pred_id: str):
 
 
 @app.delete("/api/users/{user_id}/data")
-def delete_my_data(user_id: str):
-    """'Delete my data': removes every stored check, explanation, feedback and SMS of this user."""
+def delete_my_data(user_id: str, _u: dict = ADMIN):
+    """Admin: removes every stored check, explanation, feedback and SMS of a dataset user id.
+    Users delete their own data with DELETE /api/auth/me."""
     return {"status": "deleted", "removed": storage.delete_user_data(user_id)}
 
 
 # ---------------- history and stats ----------------
 @app.get("/api/history")
 def history(limit: int = 20, level: Optional[str] = None, unlabelled: bool = False, category: Optional[str] = None,
-            date_from: Optional[str] = None, date_to: Optional[str] = None, mode: Optional[str] = None):
+            date_from: Optional[str] = None, date_to: Optional[str] = None, mode: Optional[str] = None,
+            mine: bool = False, u: dict = USER):
     """level: Low / Medium / High, or several with commas (Medium,High). category: C1-C9.
-    date_from / date_to: ISO dates (date_to includes that whole day). mode: text_only / full_context."""
+    date_from / date_to: ISO dates (date_to includes that whole day). mode: text_only / full_context.
+    Users get only their own checks; analysts get every check (mine=true: only their own)."""
+    only = u.get("account_id") if (mine or not is_staff(u)) else None
     try:
         return storage.history(limit=limit, level=level, unlabelled=unlabelled, category=category,
-                               date_from=date_from, date_to=date_to, mode=mode)
+                               date_from=date_from, date_to=date_to, mode=mode, account_id=only)
     except ValueError:
         raise HTTPException(status_code=422, detail="date_from / date_to must be ISO dates (YYYY-MM-DD)")
 
 
 @app.get("/api/history/{item_id}")
-def history_item(item_id: str):
+def history_item(item_id: str, u: dict = USER):
+    _owned(item_id, u)
     h = storage.history_item(item_id)
     if h is None:
         raise HTTPException(status_code=404, detail="not found")
@@ -311,7 +344,7 @@ def history_item(item_id: str):
 
 
 @app.get("/api/graph/{vpa}")
-def graph_evidence(vpa: str, optional: bool = False):
+def graph_evidence(vpa: str, optional: bool = False, _u: dict = ANALYST):
     """optional=true: answer 200 with null (not 404) when the VPA is not in the data - for the graph page."""
     ev = graph_service.evidence_for_vpa(vpa)
     if ev is None:
@@ -325,27 +358,32 @@ def graph_evidence(vpa: str, optional: bool = False):
 
 
 @app.get("/api/stats")
-def stats():
+def stats(_u: dict = ANALYST):
     return storage.stats()
 
 
 # ---------------- dashboard (Phase 7.1) ----------------
 @app.get("/api/trends")
-def trends(days: int = 30):
+def trends(days: int = 30, _u: dict = ANALYST):
     """Per day: checks by risk level, by fraud type (C1-C9) and feedback labels. [] when empty."""
     return storage.trends(days=days)
 
 
 @app.get("/api/models")
-def models():
+def models(_u: dict = ANALYST):
     """Offline metrics from docs/results_*.{csv,md} plus how many stored checks each model version made."""
     return {"risk_models": results_service.risk_models(), "categorizer": results_service.categorizer(),
             "predictions_per_version": storage.predictions_per_model()}
 
 
 @app.websocket("/ws/alerts")
-async def ws_alerts(ws: WebSocket):
-    """Live feed of every Medium / High / Critical check (see AlertMessage in schemas.py)."""
+async def ws_alerts(ws: WebSocket, token: Optional[str] = None):
+    """Live feed of every Medium / High / Critical check (see AlertMessage in schemas.py). Analysts only;
+    browsers cannot send headers on a WebSocket, so the sign-in token comes as ?token=."""
+    u = auth.ws_account(token)
+    if not u or not is_staff(u):
+        await ws.close(code=1008)                        # policy violation: not signed in as analyst
+        return
     manager.loop = manager.loop or asyncio.get_running_loop()
     await manager.connect(ws)
     try:
@@ -355,6 +393,63 @@ async def ws_alerts(ws: WebSocket):
         pass
     finally:
         manager.disconnect(ws)
+
+
+# ---------------- accounts (services/auth.py) ----------------
+@app.post("/api/auth/register")
+def register(req: RegisterIn, user_agent: Optional[str] = Header(None)):
+    """Create an account and sign in. The first account ever created becomes admin."""
+    return auth.register(req.email, req.password, req.name, req.upi_user_id, req.device_id, user_agent)
+
+
+@app.post("/api/auth/login")
+def login(req: LoginIn, user_agent: Optional[str] = Header(None)):
+    """Sign in: returns a token for the Authorization: Bearer header. 5 wrong passwords lock the email 15 min."""
+    return auth.login(req.email, req.password, user_agent)
+
+
+@app.post("/api/auth/logout")
+def logout(token: Optional[str] = Depends(auth.bearer)):
+    if token:
+        auth.logout(token)
+    return {"status": "signed out"}
+
+
+@app.get("/api/auth/me")
+def me(u: dict = Depends(current_account)):
+    return auth.public(u)
+
+
+@app.patch("/api/auth/me")
+@app.post("/api/auth/me")                              # POST too, for Android's HttpURLConnection
+def update_me(req: ProfileIn, u: dict = USER):
+    return auth.update_profile(u, req.name, req.upi_user_id, req.device_id)
+
+
+@app.post("/api/auth/password")
+def change_password(req: PasswordIn, u: dict = USER, token: Optional[str] = Depends(auth.bearer)):
+    """Change the password; every other signed-in device is signed out."""
+    auth.change_password(u, req.old_password, req.new_password, token or "")
+    return {"status": "password changed"}
+
+
+@app.delete("/api/auth/me")
+def delete_me(u: dict = USER):
+    """'Delete my account and data': the account, its sessions and every check, explanation, feedback and SMS."""
+    if not u.get("account_id"):
+        raise HTTPException(status_code=400, detail="no account (AUTH=off)")
+    return {"status": "deleted", "removed": auth.delete_account(u)}
+
+
+@app.get("/api/admin/users")
+def admin_users(_u: dict = ADMIN):
+    return auth.list_users()
+
+
+@app.patch("/api/admin/users/{account_id}")
+def admin_update_user(account_id: str, req: AdminUserIn, u: dict = ADMIN):
+    """Change an account's role (user / analyst / admin) or disable it (its sessions end at once)."""
+    return auth.admin_update(account_id, req.role, req.active, u)
 
 
 # ---- built dashboard (frontend/dist) on the same address as the API ----

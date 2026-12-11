@@ -1,24 +1,35 @@
 import { lazy, Suspense } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import Analyze from "./pages/Analyze";
 import Alerts from "./pages/Alerts";
 import History from "./pages/History";
 import Review from "./pages/Review";
 import Graph from "./pages/Graph";
+import Login from "./pages/Login";
+import Account from "./pages/Account";
+import Users from "./pages/Users";
+import { AuthProvider, useAuth } from "./auth";
 import "./App.css";
 
 const Trends = lazy(() => import("./pages/Trends"));   // recharts is big: load it only on this page
 
+// [path, label, element, role needed]
 const PAGES = [
-  ["/", "Analyze"],
-  ["/alerts", "Live alerts"],
-  ["/history", "History"],
-  ["/review", "Review queue"],
-  ["/graph", "Graph view"],
-  ["/trends", "Trends & models"],
+  ["/", "Analyze", <Analyze />, "user"],
+  ["/alerts", "Live alerts", <Alerts />, "analyst"],
+  ["/history", "History", <History />, "user"],
+  ["/review", "Review queue", <Review />, "analyst"],
+  ["/graph", "Graph view", <Graph />, "analyst"],
+  ["/trends", "Trends & models",
+    <Suspense fallback={<p className="page muted">Loading…</p>}><Trends /></Suspense>, "analyst"],
+  ["/users", "Users", <Users />, "admin"],
 ];
 
-export default function App() {
+function Shell() {
+  const { user, loading, can } = useAuth();
+  if (loading) return <p className="page muted">Loading…</p>;
+  if (!user) return <Login />;
+  const pages = PAGES.filter(([, , , role]) => can(role));
   return (
     <>
       <nav className="nav">
@@ -29,19 +40,24 @@ export default function App() {
           </svg>
           PayShield <small>UPI fraud advisory</small>
         </span>
-        {PAGES.map(([to, label]) => (
+        {pages.map(([to, label]) => (
           <NavLink key={to} to={to} end={to === "/"}>{label}</NavLink>
         ))}
+        <NavLink to="/account" className="nav-user" title={user.email}>
+          <span className="avatar sm">{(user.name || user.email)[0].toUpperCase()}</span>
+          {user.name || user.email.split("@")[0]}
+          <span className={`role role-${user.role}`}>{user.role}</span>
+        </NavLink>
       </nav>
       <Routes>
-        <Route path="/" element={<Analyze />} />
-        <Route path="/alerts" element={<Alerts />} />
-        <Route path="/history" element={<History />} />
-        <Route path="/review" element={<Review />} />
-        <Route path="/graph" element={<Graph />} />
-        <Route path="/trends" element={<Suspense fallback={<p className="page muted">Loading…</p>}><Trends /></Suspense>} />
-        <Route path="*" element={<Analyze />} />
+        {pages.map(([to, , el]) => <Route key={to} path={to} element={el} />)}
+        <Route path="/account" element={<Account />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   );
+}
+
+export default function App() {
+  return <AuthProvider><Shell /></AuthProvider>;
 }

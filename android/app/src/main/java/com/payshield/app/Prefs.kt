@@ -32,6 +32,25 @@ object Prefs {
         sp(c).edit().putString("last_app", name).apply()
     }
 
+    // ---- sign-in (the token is sent as "Authorization: Bearer <token>" with every call) ----
+    fun token(c: Context): String? = sp(c).getString("token", null)
+    fun signedIn(c: Context): Boolean = token(c) != null
+    fun email(c: Context): String = sp(c).getString("email", "") ?: ""
+    fun name(c: Context): String = sp(c).getString("name", "") ?: ""
+    fun role(c: Context): String = sp(c).getString("role", "user") ?: "user"
+
+    fun signIn(c: Context, server: String, token: String, email: String, name: String, role: String, upiUser: String) {
+        val e = sp(c).edit()
+            .putString("server", server.trim().trimEnd('/').ifEmpty { DEFAULT_SERVER })
+            .putString("token", token).putString("email", email).putString("name", name).putString("role", role)
+        if (upiUser.isNotBlank()) e.putString("user", upiUser)
+        e.apply()
+    }
+
+    fun signOut(c: Context) {
+        sp(c).edit().remove("token").remove("email").remove("name").remove("role").apply()
+    }
+
     fun save(c: Context, server: String, user: String, device: String, hindi: Boolean, upiApp: String?) {
         sp(c).edit()
             .putString("server", server.trim().ifEmpty { DEFAULT_SERVER })
