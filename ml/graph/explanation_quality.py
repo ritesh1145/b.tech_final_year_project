@@ -7,9 +7,10 @@ For fraud transactions of the TEST days (deployed graphsage.pt, same snapshot ru
                explanation; the model never sees them.
   base rate    share of fraud links among ALL edges of the transaction's computation graph (what a random pick of
                edges would score), so hit@5 above it means the explanation points at the fraud structure.
-  fidelity     GraphSAGE probability drop when the top-5 edges are removed, vs. when 5 random edges of the same
-               computation graph are removed (mean over 5 random draws). Larger drop for the top-5 = the edges the
-               explanation names really drive the score.
+  fidelity     how much the GraphSAGE probability changes when the top-5 edges are removed, vs. when 5 random edges
+               of the same computation graph are removed (mean over 5 random draws). Importance is |gradient|, so
+               the top edges are the ones that move the score most in EITHER direction: fidelity is the absolute
+               change |p_without - p|; the signed change (p_without - p, negative = the score falls) is also shown.
 Transactions with fewer than 6 edges in their computation graph are skipped (nothing to choose between).
 fraud_scenario is used only to group the rows, never by the model.
 
@@ -57,25 +58,28 @@ def main():
             links = links_cache[r.day]
             is_link = np.array([(i, j) in links for i, j, _ in edges])
             top = [(i, j) for i, j, _ in edges[:K]]
-            drop_top = ex["prob"] - prob_without(ex, top)
-            drop_rand = np.mean([ex["prob"] - prob_without(ex, [edges[t][:2] for t in rng.choice(len(edges), K, replace=False)])
-                                 for _ in range(DRAWS)])
+            ch_top = prob_without(ex, top) - ex["prob"]
+            ch_rand = np.array([prob_without(ex, [edges[t][:2] for t in rng.choice(len(edges), K, replace=False)])
+                                - ex["prob"] for _ in range(DRAWS)])
             rows.append({"scenario": scen, "prob": ex["prob"], "flagged": ex["prob"] >= ex["threshold"],
                          "edges": len(edges), "hit5": is_link[:K].mean(), "base": is_link.mean(),
-                         "drop_top": drop_top, "drop_rand": drop_rand})
+                         "abs_top": abs(ch_top), "abs_rand": np.abs(ch_rand).mean(), "sign_top": ch_top})
         print(f"{scen}: {sum(1 for x in rows if x['scenario'] == scen)} transactions ({time.time() - t0:.0f}s)", flush=True)
     r = pd.DataFrame(rows)
     agg = r.groupby("scenario").agg(n=("prob", "size"), flagged=("flagged", "mean"), edges=("edges", "median"),
                                     hit5=("hit5", "mean"), base=("base", "mean"),
-                                    drop_top=("drop_top", "mean"), drop_rand=("drop_rand", "mean")).reset_index()
+                                    abs_top=("abs_top", "mean"), abs_rand=("abs_rand", "mean"),
+                                    sign_top=("sign_top", "mean")).reset_index()
     tot = r.agg({"prob": "size", "flagged": "mean", "edges": "median", "hit5": "mean", "base": "mean",
-                 "drop_top": "mean", "drop_rand": "mean"})
+                 "abs_top": "mean", "abs_rand": "mean", "sign_top": "mean"})
     head = ("| scenario | n | flagged by GraphSAGE | median edges | hit@5 (fraud links in top 5) | base rate (all edges) | "
-            "prob drop, top-5 removed | prob drop, 5 random removed |\n|---|---|---|---|---|---|---|---|\n")
+            "abs. prob change, top-5 removed | abs. prob change, 5 random removed | signed change, top-5 removed |\n"
+            "|---|---|---|---|---|---|---|---|---|\n")
     body = "\n".join(f"| {a.scenario} | {a.n} | {a.flagged:.2f} | {a.edges:.0f} | {a.hit5:.2f} | {a.base:.2f} | "
-                     f"{a.drop_top:.3f} | {a.drop_rand:.3f} |" for a in agg.itertuples())
+                     f"{a.abs_top:.3f} | {a.abs_rand:.3f} | {a.sign_top:+.3f} |" for a in agg.itertuples())
     body += (f"\n| **all** | {int(tot.prob)} | {tot.flagged:.2f} | {tot.edges:.0f} | {tot.hit5:.2f} | {tot.base:.2f} | "
-             f"{tot.drop_top:.3f} | {tot.drop_rand:.3f} |")
+             f"{tot.abs_top:.3f} | {tot.abs_rand:.3f} | {tot.sign_top:+.3f} |")
+    ratio = tot.abs_top / max(tot.abs_rand, 1e-9)
     md = f"""# GraphSAGE edge explanations: quality per fraud scenario
 
 Script: `ml/graph/explanation_quality.py` | data: `{load_config()["data"]["raw"]}` | model `graphsage.pt` (seed
@@ -85,7 +89,10 @@ Script: `ml/graph/explanation_quality.py` | data: `{load_config()["data"]["raw"]
 {head}{body}
 
 hit@5 above the base rate = the explanation points at earlier fraud links more often than a random edge would.
-A larger probability drop for the top-5 than for 5 random edges = the named edges really carry the score (fidelity).
+Fidelity: removing the top-5 edges changes the probability by {tot.abs_top:.3f} on average vs {tot.abs_rand:.3f} for 5
+random edges ({ratio:.0f}x), so the named edges are the ones the score depends on. The signed column shows the
+direction: a negative value means the score falls without those edges, a positive one that the edges were holding it
+down. Scenarios with very small graphs (few edges, base rate near 1) make hit@5 uninformative.
 """
     open(f"{path('out', 'docs')}/results_explanation_quality.md", "w", encoding="utf-8").write(md)
     print(md)

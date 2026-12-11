@@ -50,10 +50,12 @@ def day_graph(d):
     return snapshot(df, n_nodes, sizes, d, max_nb)
 
 
-def explain(txn_id):
+def explain(txn_id, model=None):
     """Full result for one transaction: probability, its centre nodes and every edge of the
-    2-hop computation graph as (global_a, global_b, importance), sorted by importance."""
-    df, n_nodes, _, model, names, kinds, row_of, thr, _ = context()
+    2-hop computation graph as (global_a, global_b, importance), sorted by importance.
+    model: another trained GraphSAGEClassifier with the same settings (default: the deployed graphsage.pt)."""
+    df, n_nodes, _, deployed, names, kinds, row_of, thr, _ = context()
+    model = deployed if model is None else model
     r = df.iloc[row_of[txn_id]]
     x, ei = day_graph(int(r.day))
     centres = [int(r.u), int(r.d)] + ([int(r.v)] if r.v >= 0 else [])
@@ -82,13 +84,13 @@ def explain(txn_id):
                    key=lambda t: -t[2])
     prob = float(torch.sigmoid(logit).item())
     return dict(prob=prob, threshold=thr, centres=centres, edges=edges, names=names, kinds=kinds,
-                day=int(r.day), inputs=(x[subset], sub_ei, u, v, dv, e), subset=subset.numpy())
+                day=int(r.day), inputs=(x[subset], sub_ei, u, v, dv, e), subset=subset.numpy(), model=model)
 
 
 @torch.no_grad()
 def prob_without(ex, drop):
     """GraphSAGE probability with the given undirected edges (global id pairs) removed from the computation graph."""
-    _, _, _, model, *_ = context()
+    model = ex.get("model") or context()[3]
     x, sub_ei, u, v, dv, e = ex["inputs"]
     a, b = ex["subset"][sub_ei[0].numpy()], ex["subset"][sub_ei[1].numpy()]
     key = np.minimum(a, b) * (len(ex["names"]) + 1) + np.maximum(a, b)

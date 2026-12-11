@@ -158,7 +158,9 @@ def samples():
 
 
 @app.get("/api/analyze-txn/{txn_id}", response_model=AnalyzeResponse)
-def analyze_txn(txn_id: str):
+def analyze_txn(txn_id: str, importance: bool = False):
+    """Full-context check of a stored transaction. GraphSAGE edge importance is left out (it is slow); the graph
+    view asks GET /api/graph-importance/{txn_id}. importance=true puts it inline, as before."""
     t0 = time.perf_counter()
     if not SERVICE.ready:
         raise HTTPException(status_code=503, detail=f"models not loaded: {SERVICE.error}")
@@ -181,13 +183,22 @@ def analyze_txn(txn_id: str):
                                     r.sender_header, factors, band, parsed.txn_type)
     result = AnalyzeResponse(id=storage.new_pred_id(), mode="full_context", risk_score=round(p, 3), risk_band=band,
                              parsed=parsed, top_factors=factors + _graph_factor(graph), base_value=base,
-                             graph_evidence=graph_service.evidence_for_txn(txn_id),
+                             graph_evidence=graph_service.evidence_for_txn(txn_id, importance),
                              model_version=graph["model_version"], graph_score=graph,
                              ground_truth={"is_fraud": int(r.is_fraud), "scenario": r.fraud_scenario,
                                            "user_id": r.user_id, "receiver_vpa": payee},
                              payee_reputation=storage.entity_risk(payee), **cat)
     return _store(result, mode="full_context", sms_text=r.sms_text, user_id=r.user_id, payee=payee,
                   features=X.iloc[0][SERVICE.full["features"]].to_dict(), t0=t0, txn_id=txn_id)
+
+
+@app.get("/api/graph-importance/{txn_id}")
+def graph_importance(txn_id: str):
+    """GraphSAGE edge importance for the graph view of one transaction (computed on request, cached)."""
+    out = graph_service.importance_for_txn(txn_id)
+    if out is None:
+        raise HTTPException(status_code=404, detail="unknown txn_id")
+    return out
 
 
 # ---------------- pre-payment check (Phase 3 + 4) ----------------

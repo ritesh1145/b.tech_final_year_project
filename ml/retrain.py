@@ -273,7 +273,7 @@ def write_experiment(r, ev, s, budget, df):
     import matplotlib.pyplot as plt
     docs, img = path("out", "docs"), path("out", "images")
     os.makedirs(img, exist_ok=True)
-    seeds = sorted(r.seed.unique())
+    seeds = sorted(int(x) for x in r.seed.unique())
     strategies = ["never", "weekly", "on drift"]
     per_seed = r.groupby(["strategy", "seed"])[["PR_AUC", "Recall_High", "Alert_rate"]].mean()
     late = r[r.week > r.week.max() - 4].groupby(["strategy", "seed"])[["PR_AUC", "Recall_High", "Alert_rate"]].mean()
@@ -333,6 +333,11 @@ payments arrive in time order (days {s['first_week_day']}-{s['first_week_day'] +
 {(first_day + pd.Timedelta(days=s['first_week_day'])):%d %b %Y}). Each week is scored by whatever model is live that week;
 its labels (the stored, noisy labels) are known at the end of the week. Mean ± std over seeds {seeds} (the XGBoost seed;
 the data stream is the same for every seed).
+
+The loop retrains the XGBoost pre-payment model (`xgb_precheck` format, scored without the GraphSAGE fusion, so
+the weeks are compared on the XGBoost score alone). In the API a promoted model no longer matches
+`fusion_precheck.joblib` (fitted for a fixed XGBoost version), so `/api/precheck` uses that model alone until
+`ml/fusion_live.py` is re-run; the deployed fusion files are not touched by this experiment.
 
 Strategies:
 - **never**: the first model stays live.

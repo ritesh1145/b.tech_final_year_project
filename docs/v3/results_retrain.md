@@ -6,8 +6,13 @@ graph and feature scripts), 41,048 payments. The first model is trained on days 
 and calibrated / banded on days 150-179; then 13 weeks of new
 payments arrive in time order (days 180-270, from
 28 Sep 2026). Each week is scored by whatever model is live that week;
-its labels (the stored, noisy labels) are known at the end of the week. Mean ± std over seeds [np.int64(42), np.int64(43), np.int64(44), np.int64(45), np.int64(46)] (the XGBoost seed;
+its labels (the stored, noisy labels) are known at the end of the week. Mean ± std over seeds [42, 43, 44, 45, 46] (the XGBoost seed;
 the data stream is the same for every seed).
+
+The loop retrains the XGBoost pre-payment model (`xgb_precheck` format, scored without the GraphSAGE fusion, so
+the weeks are compared on the XGBoost score alone). In the API a promoted model no longer matches
+`fusion_precheck.joblib` (fitted for a fixed XGBoost version), so `/api/precheck` uses that model alone until
+`ml/fusion_live.py` is re-run; the deployed fusion files are not touched by this experiment.
 
 Strategies:
 - **never**: the first model stays live.
@@ -26,6 +31,7 @@ Strategies:
 | weekly | 0.661 ± 0.003 | 0.606 ± 0.006 | 0.080 ± 0.007 | 0.688 ± 0.006 | 0.645 ± 0.005 | 13.0 ± 0.0 | 2.0 ± 0.9 |
 | on drift | 0.662 ± 0.003 | 0.602 ± 0.014 | 0.074 ± 0.011 | 0.691 ± 0.005 | 0.647 ± 0.017 | 0.0 ± 0.0 | 0.0 ± 0.0 |
 
+Drift level of the first model's weeks (all seeds): {'stable': 60, 'warning': 5}. Largest score PSI: 0.055.
 Candidates not promoted, by reason (all seeds; one candidate can fail both): {'PR-AUC gain': 55, 'alert rate': 10}.
 Most frequent drift triggers ("on drift" retrains): none.
 

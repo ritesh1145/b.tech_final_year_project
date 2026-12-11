@@ -38,11 +38,15 @@ Total distinct payers is higher for legitimate transactions, because popular mer
 (Swiggy, Zomato) receive payments from hundreds of users. Raw in-degree alone therefore
 cannot detect fraud, which is why time-windowed features are used.
 
-## Example graph
+## Example subgraphs (from the real dataset)
+Drawn by `ml/graph/draw_example_graph.py`; one file per panel as `images/example_graph_<name>.png`.
+
 ![example](images/example_graph.png)
 
-## Example subgraphs (from the real dataset)
-![example](images/example_graph.png)
+v3 (`v3/images/example_graph.png`) adds a third panel: victims pay a mule VPA and the account that owns it forwards
+the money on to other VPAs (Mule Ring + Mule Forwarding), which is the multi-hop path the user-owns-VPA edge exposes.
+
+![example v3](v3/images/example_graph.png)
 
 ## Feature behaviour per fraud scenario
 ![scenario features](images/scenario_features.png)
