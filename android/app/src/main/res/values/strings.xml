@@ -3,6 +3,10 @@
     <string name="app_name">PayShield</string>
     <string name="tagline">Checks a UPI payment before you enter your PIN</string>
     <string name="check_title">Check this payment</string>
+    <string name="dashboard">Dashboard</string>
+    <string name="open_dashboard">Open dashboard (alerts, history, graph, trends)</string>
+    <string name="dashboard_offline">Couldn\'t open the dashboard at %1$s.\n\nStart the backend with --host 0.0.0.0, build the dashboard once (npm run build in frontend), and check the server address in Settings.</string>
+    <string name="retry">Try again</string>
     <string name="channel_alerts">Fraud warnings</string>
 
     <!-- home -->

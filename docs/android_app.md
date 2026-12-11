@@ -31,6 +31,12 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. `local.properties` (SDK path) is created by
 Android Studio and is not committed.
 
+## Dashboard inside the app
+The home screen's **Open dashboard** button shows the web dashboard (Analyze, Live alerts, History, Review queue,
+Graph view, Trends & models) in the app, loaded from the server address in Settings. The backend serves the built
+dashboard on the same port as the API, so build it once (and again after every change in `frontend/`):
+`npm run build` in `frontend/`. Then `http://<laptop-ip>:8000/` also works in any phone browser.
+
 ## Run the demo
 1. Start the backend so the phone can reach it:
    - emulator: `uvicorn main:app --port 8000` (the app's default server `http://10.0.2.2:8000` is the computer)

@@ -41,6 +41,12 @@
             </intent-filter>
         </activity>
 
+        <!-- web dashboard served by the backend -->
+        <activity
+            android:name=".DashboardActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
         <!-- (a) upi:// payment links: the app appears in the "open with" list, checks the payee, then forwards -->
         <activity
             android:name=".PayCheckActivity"

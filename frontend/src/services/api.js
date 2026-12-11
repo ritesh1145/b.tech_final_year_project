@@ -1,5 +1,8 @@
 // All backend calls live here, so URLs are changed in ONE place.
-const BASE = "http://127.0.0.1:8000";
+// Served by the backend itself (port 8000, also inside the Android app): same address.
+// Vite dev server (port 5173): the backend on the same machine, also when opened from a phone as http://<laptop-ip>:5173.
+const BASE = import.meta.env.VITE_API_BASE
+  ?? (window.location.port === "5173" ? `${window.location.protocol}//${window.location.hostname}:8000` : window.location.origin);
 
 async function send(method, path, body) {
   const res = await fetch(`${BASE}${path}`, {

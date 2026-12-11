@@ -10,6 +10,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from datetime import datetime
 from typing import Optional
 
@@ -18,6 +19,7 @@ os.environ.setdefault("UPI_CONFIG", "config_v3.yaml")   # must be set before the
 import pandas as pd
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from schemas import ActionIn, AlertMessage, AnalyzeResponse, Factor, FeedbackIn, ParsedSMS, PrecheckIn, ReportVpaIn, SMSRequest
 from services.sms_parser import parse_sms
@@ -72,7 +74,8 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="UPI Fraud XAI API", version="0.4.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+# The Vite dev server (port 5173) may be opened from another device on the network, e.g. http://<laptop-ip>:5173
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://[^/]+:5173",
                    allow_methods=["*"], allow_headers=["*"])
 
 
@@ -352,3 +355,20 @@ async def ws_alerts(ws: WebSocket):
         pass
     finally:
         manager.disconnect(ws)
+
+
+# ---- built dashboard (frontend/dist) on the same address as the API ----
+# After `npm run build` in frontend/, http://<server>:8000/ shows the dashboard, so a phone (or the Android
+# app's Dashboard screen) needs only the one server address. Defined last, so every /api route above wins.
+DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def dashboard(path: str):
+    if path.startswith(("api/", "ws/")) or not DIST.is_dir():
+        raise HTTPException(404, "Not found" if DIST.is_dir() else "Dashboard not built: run `npm run build` in frontend/")
+    f = (DIST / path).resolve()
+    if path and f.is_file() and DIST in f.parents:
+        return FileResponse(f)
+    return FileResponse(DIST / "index.html")             # client-side routes such as /alerts or /history
+

@@ -160,3 +160,19 @@ button.btn-fraud { background: #d63a2f; }
 .pc-grid input { padding: 10px; border: 1px solid #cfd6e3; border-radius: 10px; font-size: 13px; min-width: 0; background: #fbfcfe; }
 .pc-grid .wide { grid-column: 1 / -1; }
 @media (max-width: 600px) { .pc-grid { grid-template-columns: 1fr; } }
+
+/* phones (also the Android app's Dashboard screen) */
+@media (max-width: 640px) {
+  .nav { flex-wrap: nowrap; overflow-x: auto; padding: 8px 10px; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav .brand small { display: none; }
+  .nav a { white-space: nowrap; padding: 6px 10px; }
+  .page { padding: 16px 12px 48px; }
+  .hero { padding: 18px; border-radius: 14px; }
+  .hero h1, h1 { font-size: 23px; }
+  .card { padding: 16px; }
+  .score { font-size: 34px; }
+  .meter { width: 80px; height: 80px; }
+  .meter b { width: 62px; height: 62px; font-size: 20px; }
+  .card.side { max-width: none; width: 100%; }
+}

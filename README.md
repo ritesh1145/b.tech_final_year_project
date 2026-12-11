@@ -101,6 +101,13 @@ npm run dev
 
 Stop with `Ctrl+C` in each terminal.
 
+### On a phone (Android app + dashboard)
+1. Build the dashboard once: `npm run build` in `frontend/` (the backend then serves it at http://<laptop-ip>:8000/).
+2. Start the backend for the network: `..\venv312\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000`
+   (from `backend/`; allow it in Windows Firewall). Phone and laptop on the same Wi-Fi.
+3. Build the APK (`docs/android_app.md`, needs Java 17), install it on the phone, and in the app's Settings set the
+   server to `http://<laptop-ip>:8000`. **Open dashboard** shows the full dashboard inside the app.
+
 ### 5. Demo (Analyze page)
 1. **Paste an SMS:** click *Example 1/2/3*, then *Analyze SMS* (text-only model).
 2. **Replay a transaction:** pick one from the dropdown (full model + graph evidence).

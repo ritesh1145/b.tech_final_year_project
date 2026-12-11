@@ -47,6 +47,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnScan).setOnClickListener { scanQr() }
+        findViewById<Button>(R.id.btnDashboard).setOnClickListener {
+            startActivity(Intent(this, DashboardActivity::class.java))
+        }
 
         val sms = findViewById<EditText>(R.id.smsText)
         findViewById<Button>(R.id.btnSms).setOnClickListener {
