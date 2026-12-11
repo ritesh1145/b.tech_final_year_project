@@ -13,6 +13,7 @@ store (lost on restart). Load the dataset history once with:  python ml/features
 (note: that loader keys by raw ids; the API keys by hashed ids, so for the API load through this module's
 load_history()).
 """
+import json
 import sys
 from pathlib import Path
 
@@ -47,6 +48,60 @@ def update_features(txn: dict) -> None:
 def check_and_record(txn: dict) -> dict:
     """Features for this payment, then record it (one read + one write pipeline)."""
     return STORE.check_and_record(txn)
+
+
+# ---------------- payments recorded only once the user goes ahead ----------------
+# A check with defer_record keeps the payment here (ids already hashed) instead of recording it at once; the
+# action "paid" / "paid_anyway" records it, "cancelled" drops it, and an unanswered one expires after PENDING_TTL.
+PENDING_TTL = 30 * 60
+_HASHED = LiveFeatureStore(CLIENT, key_fn=str, track_out=STORE.track_out)   # same keys as STORE, ids pre-hashed
+
+
+def _pending(pred_id: str) -> str:
+    return f"feat:pending:{pred_id}"
+
+
+def hold(txn: dict) -> None:
+    """Keeps a checked payment for PENDING_TTL seconds without recording it."""
+    v, own = txn.get("receiver_vpa"), txn.get("user_vpa")
+    doc = {"txn_id": str(txn["txn_id"]), "timestamp": pd_ts(txn["timestamp"]).isoformat(),
+           "user_id": hash_id(txn["user_id"]), "receiver_vpa": hash_id(v) or "", "device_id": hash_id(txn["device_id"]),
+           "amount": float(txn["amount"]), "txn_type": txn.get("txn_type") or "", "user_vpa": hash_id(own) or ""}
+    CLIENT.setex(_pending(doc["txn_id"]), PENDING_TTL, json.dumps(doc))
+
+
+def commit(pred_id: str) -> bool:
+    """Records a held payment (the user paid). False if there is none (not held, already recorded or expired)."""
+    p = CLIENT.pipeline()
+    p.get(_pending(pred_id))
+    p.delete(_pending(pred_id))
+    raw, _ = p.execute()
+    if not raw:
+        return False
+    txn = json.loads(raw)
+    txn["timestamp"] = pd_ts(txn["timestamp"])
+    _HASHED.update_features(txn)
+    return True
+
+
+def drop(pred_id: str) -> bool:
+    """Forgets a held payment (the user cancelled)."""
+    return bool(CLIENT.delete(_pending(pred_id)))
+
+
+def forget_user(user_id: str) -> dict:
+    """'Delete my data' for the feature store: the user's history, their id in payee / device sets, held payments."""
+    out = STORE.forget_user(user_id)
+    h = hash_id(user_id)
+    held = [k for k in CLIENT.scan_iter("feat:pending:*", count=1000)
+            if (json.loads(CLIENT.get(k) or "{}").get("user_id") == h)]
+    out["held_payments"] = CLIENT.delete(*held) if held else 0
+    return out
+
+
+def pd_ts(t):
+    import pandas as pd
+    return pd.Timestamp(t)
 
 
 def load_history(until=None, clear=True) -> int:

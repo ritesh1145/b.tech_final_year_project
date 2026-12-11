@@ -23,6 +23,8 @@ class PrecheckIn(BaseModel):
     text: Optional[str] = None            # message the user saw with it (collect-request note, link text)
     timestamp: Optional[datetime] = None  # default now; set it to replay a past payment (demo / tests)
     record: bool = True                   # add this attempt to the live history (False = score only)
+    defer_record: bool = False            # True: add it only when the user reports "paid" / "paid_anyway"
+                                          # (the Android app); False: add it at check time (tests, replays)
 
 
 class ParsedSMS(BaseModel):
@@ -91,7 +93,7 @@ class AlertMessage(BaseModel):
 
 
 class ActionIn(BaseModel):
-    action: Literal["cancelled", "paid_anyway", "ignored", "reported"]
+    action: Literal["cancelled", "paid", "paid_anyway", "ignored", "reported"]
 
 
 # ---------------- accounts (services/auth.py) ----------------

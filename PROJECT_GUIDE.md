@@ -232,6 +232,7 @@ confirm with the guide before submission.
 | 11 Dec | Aditi | dashboard restyle (muted navy, PayShield brand); **backend serves the built dashboard**, phone layout, **dashboard inside the Android app**; APK built with a portable JDK 17 |
 | 11 Dec | Aditi | **accounts and sign-in** (Argon2id, revocable tokens, roles user / analyst / admin, lockout, delete account), every check linked to its account, **MongoDB 9.0 installed on the laptop as a Windows service**, sign-in, account and users pages, sign-in screen in the app |
 | 11 Dec | Aditi | **SMS checker v2**: realistic bank / scam SMS corpus, message-level labels, new features, safe-message rule; deployed in `/api/analyze-sms` |
+| 11 Dec | Ritesh | delete-my-data clears the feature store; payments recorded only when the user pays (`defer_record`) |
 | 11 Dec | Aditi | online hosting tried (Hugging Face Space, Render) and dropped; see section 25 |
 
 **Phases (guide's 10-phase plan):** 0 setup, 1 dataset, 2 baselines, 3 features + Redis, 4 XGBoost + SHAP + API,
@@ -825,15 +826,17 @@ docker-compose.yml  MongoDB 7.0 + Redis 7.4
 5. **No user study** of the explanations; retraining showed no gain on the stationary stream.
 6. **Demo dates:** data ends 29 Jun 2026 (v2) / 27 Sep 2026 (v3); a check "now" sees a long gap since the last
    payment (`b_hours_since_last` large). Use `timestamp` in `/api/precheck` to replay inside the data period.
-7. **Open code issues (Ritesh, 11 Dec):** (a) "delete my data" does not clear the user's Redis feature history;
-   (b) `/api/precheck` records the payment in the feature store even if the user cancels.
+7. **Fixed (Ritesh, 11 Dec):** (a) "delete my data" now also clears the user's live feature-store history;
+   (b) with `defer_record: true` (sent by the Android app) a checked payment enters the history only when the user
+   reports `paid` / `paid_anyway`, and a cancel drops it. Without the field nothing changes, so every reported
+   number is unaffected. Details: `docs/project_status.md`, issue 11.
 8. Payee reputation is a warning only, not a model feature.
 9. Hindi toggle leaves action buttons in English.
 10. QR swap (0.28 recall) and impersonation (0.53) remain hard: they look like one ordinary payment.
 11. **Accounts:** no e-mail verification or password reset by e-mail (an admin can disable an account; a user
     changes the password while signed in). The backend runs on plain HTTP on the local network, so tokens are only
     as safe as that network; a public deployment needs HTTPS.
-12. Deleting an account does not clear its UPI user's Redis feature history (same as 7a).
+12. **Fixed:** deleting an account (`DELETE /api/auth/me`) also clears the linked UPI user's feature-store history.
 13. Advice text is chosen per fraud type, not per reason. In the demo "Large payment to a stranger" (C8) the advice
     says the payee "received money from many different people recently", while the SHAP reasons say nobody has
     paid this payee before (found while writing section 0, 11 Dec 2026). Advice that adapts to the actual reasons
@@ -848,7 +851,7 @@ docker-compose.yml  MongoDB 7.0 + Redis 7.4
 | Team | confirm authorship and AI disclosure with the guide; submit to INDIACom-2027; native Hindi read of the advice |
 | Aditi / Ritesh | install the sign-in APK on a phone and repeat the foreground checks signed in |
 | Team | collect 50-100 real bank / UPI SMS each (account numbers and names masked), label safe / scam, run them through the SMS checker v2 |
-| Optional | fix the two feature-store issues (20.7); stream with injected drift for Experiment H; third blind parser set; HTTPS and password reset by e-mail |
+| Optional | stream with injected drift for Experiment H; third blind parser set; HTTPS and password reset by e-mail |
 
 ---
 

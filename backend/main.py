@@ -248,7 +248,7 @@ def precheck(req: PrecheckIn, u: dict = USER):
     p, risk_band, factors, base, feats, graph = precheck_service.score(
         user_id=payer, payee=req.payee_vpa.strip().lower(), amount=req.amount, channel=req.channel,
         app=req.app, device_id=req.device_id, user_vpa=req.user_vpa, ts=req.timestamp or datetime.now(),
-        record=req.record, txn_id=pred_id)
+        record=req.record, txn_id=pred_id, defer=req.defer_record)
     text = req.text or ""
     parsed = parse_sms(text) if text else ParsedSMS()
     parsed = ParsedSMS(amount=req.amount, vpa=req.payee_vpa, txn_type="payment",
@@ -305,7 +305,13 @@ def prediction_action(pred_id: str, req: ActionIn, u: dict = USER):
     _owned(pred_id, u)
     if not storage.set_action(pred_id, req.action):
         raise HTTPException(status_code=404, detail="unknown pred_id")
-    return {"status": "saved", "pred_id": pred_id, "action": req.action}
+    recorded = None
+    if req.action in ("paid", "paid_anyway"):          # a check with defer_record: the payment now enters the history
+        recorded = features.commit(pred_id)
+    elif req.action == "cancelled":
+        features.drop(pred_id)
+        recorded = False
+    return {"status": "saved", "pred_id": pred_id, "action": req.action, "recorded_in_history": recorded}
 
 
 @app.get("/api/predictions/{pred_id}")
@@ -319,9 +325,10 @@ def prediction(pred_id: str, u: dict = USER):
 
 @app.delete("/api/users/{user_id}/data")
 def delete_my_data(user_id: str, _u: dict = ADMIN):
-    """Admin: removes every stored check, explanation, feedback and SMS of a dataset user id.
-    Users delete their own data with DELETE /api/auth/me."""
-    return {"status": "deleted", "removed": storage.delete_user_data(user_id)}
+    """Admin: removes every stored check, explanation, feedback and SMS of a dataset user id, and the user's
+    history in the live feature store. Users delete their own data with DELETE /api/auth/me."""
+    return {"status": "deleted", "removed": storage.delete_user_data(user_id),
+            "feature_store": features.forget_user(user_id)}
 
 
 # ---------------- history and stats ----------------
@@ -441,10 +448,15 @@ def change_password(req: PasswordIn, u: dict = USER, token: Optional[str] = Depe
 
 @app.delete("/api/auth/me")
 def delete_me(u: dict = USER):
-    """'Delete my account and data': the account, its sessions and every check, explanation, feedback and SMS."""
+    """'Delete my account and data': the account, its sessions and every check, explanation, feedback and SMS,
+    and the linked UPI user's history in the live feature store."""
     if not u.get("account_id"):
         raise HTTPException(status_code=400, detail="no account (AUTH=off)")
-    return {"status": "deleted", "removed": auth.delete_account(u)}
+    upi = u.get("upi_user_id")
+    out = {"status": "deleted", "removed": auth.delete_account(u)}
+    if upi:
+        out["feature_store"] = features.forget_user(upi)
+    return out
 
 
 @app.get("/api/admin/users")
