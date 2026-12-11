@@ -153,17 +153,68 @@ Online hosting without the laptop was tried and not used (free plans too small f
 details in `PROJECT_GUIDE.md`, section 25.
 
 ### On a phone (Android app + dashboard)
-1. Build the dashboard once: `npm run build` in `frontend/` (the backend then serves it at http://<laptop-ip>:8000/).
-2. Start the backend for the network: `..\venv312\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000`
-   (from `backend/`; allow it in Windows Firewall). Phone and laptop on the same Wi-Fi.
-3. Build the APK (`docs/android_app.md`, needs Java 17) and install it on the phone. On the first screen enter the
-   server `http://<laptop-ip>:8000` and sign in or create an account. **Open dashboard** shows the full dashboard
-   inside the app, already signed in.
+The phone app sends every check to the backend on the laptop, so the laptop must be running and the phone must be
+able to reach it over Wi-Fi.
+
+**A. Start the backend so the phone can reach it** (on the laptop)
+1. Build the dashboard once: `npm run build` in `frontend/`.
+2. Start the backend listening on the network (not only on the laptop itself):
+   ```powershell
+   cd backend
+   ..\venv312\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000
+   ```
+   If Windows asks whether Python may use the network, click **Allow** (tick Private networks).
+   Without `--host 0.0.0.0` the backend listens on `127.0.0.1` and only the laptop can reach it.
+3. Find the laptop's address: run `ipconfig` and note the **IPv4 Address** under *Wireless LAN adapter Wi-Fi*
+   (for example `10.5.48.251`). It can change when the laptop reconnects to Wi-Fi.
+
+**B. Check that the phone can reach the laptop**
+Connect the phone to the same Wi-Fi and open `http://<laptop-ip>:8000/api/health` in the phone's browser.
+- Text appears: the connection works.
+- It times out: the Wi-Fi blocks devices from talking to each other (common on college and public Wi-Fi). Turn on
+  the phone's **mobile hotspot**, connect the laptop to it, run `ipconfig` again and use the new address.
+
+**C. Build the APK** (once, and again after any change in `android/`)
+```powershell
+cd android
+$env:JAVA_HOME = (Get-ChildItem .jdk -Directory)[0].FullName
+.\gradlew.bat assembleDebug
+```
+Gradle needs Java 17. `android/.jdk` is not in git: on another laptop install a JDK 17
+(`winget install --id Microsoft.OpenJDK.17 -e`) and set `JAVA_HOME` to it, or open `android/` in Android Studio
+and press Run. The APK is `android/app/build/outputs/apk/debug/app-debug.apk` (about 8 MB).
+
+**D. Install and sign in** (on the phone)
+1. Copy the APK to the phone (USB, Google Drive or WhatsApp to yourself) and open it. Allow *Install unknown apps*
+   for the app you opened it from when Android asks.
+2. On the sign-in screen, set the server to `http://<laptop-ip>:8000`. **Do not keep `http://10.0.2.2:8000`**: that
+   address works only on the Android emulator. Then sign in, or tap *Create an account*.
+3. Allow **SMS** and **notifications** when asked, and grant **notification access** (Settings → Apps → Special
+   access → Notification access → PayShield) if you want background checks of collect requests.
+4. In the app's Settings, set your UPI user id (demo users `U0001`-`U1000`, for example `U0465`) and the UPI app
+   you pay with.
+
+**E. Use it**
+- **Scan QR code** or open a `upi://pay` link: the risk card appears before the UPI app opens. Choose *Don't pay*,
+  *Continue to pay* (*Pay anyway* when the risk is Medium or High) or *Report this payee*. A cancelled payment is
+  not added to your history; a paid one is. Demo QR codes: `docs/images/demo_qr_mule.png`, `demo_qr_fraud.png` (High),
+  `demo_qr_safe.png` (Low); scan them from the laptop screen.
+- Incoming bank SMS and collect-request notifications are checked in the background; Medium or High gives a warning.
+- **Open dashboard** shows the full web dashboard inside the app, already signed in.
+- If the laptop is off or unreachable, the app waits at most 1.5 s, says "Couldn't verify this payment" and lets
+  the user continue (it never blocks a payment).
+
+| Problem on the phone | Fix |
+|---|---|
+| `failed to connect to /10.0.2.2` | the emulator address is still set: change the server to `http://<laptop-ip>:8000` |
+| `failed to connect to /<laptop-ip>` after 8000 ms | backend not started with `--host 0.0.0.0`, firewall blocked, laptop IP changed, or the Wi-Fi blocks devices (use the phone's hotspot) |
+| "Sign in again" | the token expired or the account was signed out elsewhere: sign in again |
+| No SMS warnings | SMS permission not allowed: Settings → Apps → PayShield → Permissions |
 
 ### 5. Demo (Analyze page)
 Sign in as an admin or analyst to see all three steps (a normal user sees steps 1 and 3 and checks as their own
 UPI user id).
-1. **Paste an SMS:** click *Example 1/2/3*, then *Analyze SMS* (text-only model).
+1. **Paste an SMS:** click *Example 1/2/3*, then *Analyze SMS* (SMS checker v2: is the message itself a scam).
 2. **Replay a transaction:** pick one from the dropdown (full model + graph evidence).
 3. **Check a payment before paying:** click *Refund collect request*, *Usual shop payment* or
    *Large payment to a stranger*, then *Check payment* (pre-payment model with live features).
