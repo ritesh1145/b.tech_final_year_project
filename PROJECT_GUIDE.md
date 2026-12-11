@@ -511,7 +511,8 @@ Known small gap: with the Hindi toggle, the action buttons stay in English.
 Package `com.payshield.app`, Android 7.0+.
 - Opens the check screen when a `upi://pay` link or a UPI QR code is used; checks bank SMS and collect-request
   notifications in the background.
-- Shows level, fraud type, three reasons and advice (English/Hindi); buttons Don't pay / Pay anyway / Report.
+- Shows level, fraud type, three reasons and advice (English/Hindi); buttons Don't pay / Continue to pay (Pay anyway when Medium or High) / Report this payee. Since Ritesh's fix, a
+  cancelled payment is not added to the user's history; a paid one is (`defer_record`).
 - Sends the user's action back; forwards the typed amount and all link parameters to the chosen UPI app.
 - **Fails open:** one overall 1.5 s deadline, then "Couldn't verify this payment" and the user may continue.
 - Tests: **13 of 13 on the emulator** (Pixel 7a, API 36). **Real phone (OPPO A78, Android 15, 11 Dec 2026):**
@@ -532,7 +533,11 @@ Package `com.payshield.app`, Android 7.0+.
   dashboard). Only changes in `android/` (screens, permissions, the app's own logic) need a rebuilt APK.
 - **Phone setup:** phone and laptop on the same Wi-Fi; backend started with `--host 0.0.0.0` (a backend on
   `127.0.0.1` cannot be reached from the phone); Windows Firewall must allow Python; on the sign-in screen the
-  server is `http://<laptop Wi-Fi IP>:8000` (`ipconfig` shows it; it can change when the laptop reconnects).
+  server is `http://<laptop Wi-Fi IP>:8000` (`ipconfig` shows it; it can change when the laptop reconnects). The
+  default `http://10.0.2.2:8000` works only on the emulator (a real phone shows "failed to connect to /10.0.2.2").
+  Test first with `http://<laptop IP>:8000/api/health` in the phone's browser; if it times out, the Wi-Fi blocks
+  devices from reaching each other (common on college Wi-Fi): use the phone's hotspot for the laptop.
+  Step-by-step for teammates: README, "On a phone".
 
 ---
 
