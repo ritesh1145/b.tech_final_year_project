@@ -3,13 +3,13 @@ latency_test.py - Experiment G: is a check fast enough to warn before the user p
 
   1. Stage breakdown (in-process, one request at a time, 300 requests per path): parse, features, XGBoost,
      SHAP, fraud type + advice, graph evidence, storage - p50 / p95 / p99 per stage for the three API paths:
-     /api/analyze-sms (text-only), /api/analyze-txn (full context, GraphSAGE edge importance off and on) and
+     /api/analyze-sms (text-only), /api/analyze-txn (full context; GraphSAGE edge importance is on request since 11 Dec 2026) and
      /api/precheck (pre-payment: Redis feature store read + write, calibrated precheck model), each with the
      live GraphSAGE score fused in (graph_service.graph_score + fuse) when it is available.
   2. End to end in-process: the same 300 requests through FastAPI's TestClient; reports the client time and the
      latency_ms the API measures itself.
   3. Load test over HTTP: starts its own uvicorn on port 8765 (STORAGE=memory, so it needs no MongoDB), with
-     GraphSAGE edge importance on and off, 1 and 4 worker processes. A third each of analyze-sms, analyze-txn and
+     1 and 4 worker processes (edge importance available on request, as on the demo server). A third each of analyze-sms, analyze-txn and
      precheck requests; concurrent users with no pause, and a fixed (Poisson) arrival rate.
 
 Dataset: the backend's default, config_v3.yaml (set UPI_CONFIG to change it). Edge importance needs torch; without
@@ -71,11 +71,9 @@ raw = pd.read_csv(path("data", "raw"), parse_dates=["timestamp"]).sort_values("t
 test = raw[split_masks(raw.timestamp)[2]]
 from datetime import datetime  # noqa: E402
 SMS = test[test.sms_text.notna()].sample(n=300, random_state=1)[["sms_text", "sender_header", "user_id"]].to_dict("records")
-# Replays come from the last 7 test days: the live graph scorer caches the embeddings of only the last 8 days
-# (ml/graph/live_score.py, keep=8), so replays spread over all 30 test days would mostly fall back to XGBoost
-# alone. A live server only needs today's graph, so this measures the normal (fused) path.
-last7 = test[test.timestamp.dt.normalize() >= test.timestamp.max().normalize() - pd.Timedelta(days=6)]
-TXNS = last7.sample(n=300, random_state=2).txn_id.tolist()
+# Replays come from all 30 test days: since 11 Dec 2026 the live graph scorer caches every test-period day and
+# prepares them at start-up (GRAPH_PREPARE_TEST, GRAPH_CACHE_DAYS in graph_service.py).
+TXNS = test.sample(n=300, random_state=2).txn_id.tolist()
 SERVICE_DAYS = test.set_index("txn_id").loc[TXNS].timestamp.dt.date.tolist()
 is_pay = test.receiver_vpa.notna() & (test.txn_type.isin(["debit", "collect"]) if "txn_type" in test else True)
 _pay = test[is_pay].sample(n=300, random_state=3)
@@ -191,13 +189,20 @@ def stage_breakdown():
                                                          sms_text=f"{ch} payment"))
         return isinstance(fz, dict)
 
-    graph_service.HAS_IMPORTANCE = False
     run("text_only", text_only)
     run("precheck", precheck)
-    run("full_context (importance off)", full_context)
+    run("full_context", full_context)
+
+    # edge importance, now computed only when the graph view asks (graph_service.importance_for_txn, LRU cache)
+    imp_rows = []
     if has_imp:
-        graph_service.HAS_IMPORTANCE = True
-        run("full_context (importance on)", full_context)
+        first, again = [], []
+        for tid in TXNS[:N]:                               # first request for each transaction: computed
+            s0 = time.perf_counter(); graph_service.importance_for_txn(tid); first.append((time.perf_counter() - s0) * 1000)
+        for tid in TXNS[:N][-min(N, graph_service.IMPORTANCE_CACHE_SIZE):]:   # still in the cache: served from it
+            s0 = time.perf_counter(); graph_service.importance_for_txn(tid); again.append((time.perf_counter() - s0) * 1000)
+        imp_rows = [{"edge importance (graph view)": "first request for a transaction", "requests": len(first), "p50 / p95 / p99 ms": p3(first)},
+                    {"edge importance (graph view)": "repeated (cached)", "requests": len(again), "p50 / p95 / p99 ms": p3(again)}]
 
     # 2. end to end through FastAPI (in-process TestClient, no network)
     from fastapi.testclient import TestClient
@@ -219,14 +224,13 @@ def stage_breakdown():
         sms = lambda i: c.post("/api/analyze-sms", json={k: SMS[i % len(SMS)][k] for k in ("sms_text", "sender_header", "user_id")})  # noqa: E731
         txn = lambda i: c.get(f"/api/analyze-txn/{TXNS[i % len(TXNS)]}")  # noqa: E731
         pre = lambda i: c.post("/api/precheck", json=PAYS[i % len(PAYS)])  # noqa: E731
-        graph_service.HAS_IMPORTANCE = False
         go("POST /api/analyze-sms", sms)
         go("POST /api/precheck", pre)
-        go("GET /api/analyze-txn (importance off)", txn)
-        if has_imp:
-            graph_service.HAS_IMPORTANCE = True
-            go("GET /api/analyze-txn (importance on)", txn)
-    graph_service.HAS_IMPORTANCE = has_imp
+        go("GET /api/analyze-txn", txn)
+        if has_imp:                                        # importance inline, for transactions section 1 left cached
+            cached = TXNS[:N][-min(N, graph_service.IMPORTANCE_CACHE_SIZE):]
+            go("GET /api/analyze-txn?importance=true (cached importance)",
+               lambda i: c.get(f"/api/analyze-txn/{cached[i % len(cached)]}", params={"importance": "true"}))
 
     modes = list(times)
     rows = [{"stage": k, **{m: p3(times[m][k]) for m in modes}} for k in STAGES]
@@ -235,7 +239,8 @@ def stage_breakdown():
     gi = graph_service.graph_info()
     gnn = {"ok": gnn_ok, "error": graph_service.GNN["error"], "prep_s": prep_s, "refresh": gi.get("embedding_refresh_s"),
            "fallbacks": gi.get("fallbacks")}
-    return (pd.DataFrame(rows), pd.DataFrame(e2e), has_imp, imp_err, storage.info(), features.info(), load_s, gnn)
+    return (pd.DataFrame(rows), pd.DataFrame(e2e), has_imp, imp_err, storage.info(), features.info(), load_s, gnn,
+            pd.DataFrame(imp_rows))
 
 
 # ---------------- 3. load test ----------------
@@ -376,7 +381,7 @@ async def warm_replays(workers):
     import httpx
     failed, t0 = 0, time.perf_counter()
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{PORT}", timeout=180) as c:
-        for _ in range(2 * workers):
+        for _ in range(workers):
             for i in range(0, len(TXNS), 8):
                 out = await asyncio.gather(*(c.get(f"/api/analyze-txn/{t}") for t in TXNS[i:i + 8]),
                                            return_exceptions=True)
@@ -390,7 +395,7 @@ def load_tests(importance_options):
     for imp in importance_options:
         for w in WORKERS:
             proc = start_server(w, imp)
-            tag = {"importance": "on" if imp else "off", "workers": w}
+            tag = {"workers": w}
             try:
                 asyncio.run(warm_replays(w))          # prepare the replayed days' graphs in every worker
                 asyncio.run(closed_loop(4, 3))              # warm-up
@@ -406,10 +411,12 @@ def load_tests(importance_options):
 
 
 if __name__ == "__main__":
-    stages, e2e, has_imp, imp_err, store, fstore, load_s, gnn = stage_breakdown()
-    print(md(stages), "\n\n", md(e2e), flush=True)
-    lt, ol = load_tests([True, False] if has_imp else [False])
+    stages, e2e, has_imp, imp_err, store, fstore, load_s, gnn, imp = stage_breakdown()
+    print(md(stages), "\n\n", md(e2e), "\n\n", md(imp) if len(imp) else "", flush=True)
+    lt, ol = load_tests([True])                            # demo server settings: importance on request
     import shap, xgboost  # noqa: E401
+    from services import graph_service as _gs
+    graph_service_cache = _gs.IMPORTANCE_CACHE_SIZE
     try:
         import torch
         torch_v = f"torch {torch.__version__}"
@@ -425,9 +432,9 @@ Python {platform.python_version()}, xgboost {xgboost.__version__}, shap {shap.__
 Storage: {store.get("backend", store)}; feature store: {fstore.get("backend")} (history of {fstore.get("rows")} payments
 loaded in {load_s:.1f} s). Neither real MongoDB nor real Redis was available on this machine (no Docker); a real server
 adds one network round trip per feature read, feature write and storage write.
-GraphSAGE edge importance: {"available, measured on and off" if has_imp else f"not available ({imp_err})"}.
+GraphSAGE edge importance: {"available on request (GET /api/graph-importance/{id}), measured separately" if has_imp else f"not available ({imp_err})"}.
 Live GraphSAGE score (fused into precheck and analyze-txn): {"on" if gnn["ok"] else f"off ({gnn['error']})"}; preparing the
-graph embeddings of the {len(set(SERVICE_DAYS))} replayed days (the last 7 test days, see the script) took {gnn["prep_s"]:.1f} s once (per day:
+graph embeddings of the {len(set(SERVICE_DAYS))} replayed days (all test days; most already prepared at start-up) took {gnn["prep_s"]:.1f} s once (per day:
 {", ".join(str(x) for x in (gnn["refresh"] or [])[:5])} s ...). Pre-payment checks are sent without a timestamp, i.e.
 "now", as the Android app sends them; today's graph is prepared at start-up, so they never wait for it.
 
@@ -447,6 +454,10 @@ table (a replayed test transaction), so only the precheck path shows the cost of
 
 {md(e2e)}
 
+### Edge importance for the graph view (in-process, `graph_service.importance_for_txn`, LRU cache of
+{graph_service_cache} transactions)
+{md(imp) if len(imp) else "Not measured (edge importance not available)."}
+
 ## 3. Load test over HTTP ({SECONDS} s per level; a third each of analyze-sms, analyze-txn, precheck)
 Client-side latency (includes HTTP and waiting in the queue). "server p95" is the `latency_ms` the API reports,
 which does not include queueing. "fused" = share of precheck and txn answers that used the GraphSAGE
@@ -464,6 +475,8 @@ normal use. A realistic Locust test with think time is in `docs/results_load.md`
 {md(lt)}
 
 ## 4. Earlier runs on the same machine
+- **10 Dec 2026, with the fusion, before edge importance moved to its own route:** stage-sum p95 7.7 / 11.1 /
+  19.7 ms (text / precheck / full context without importance); graph evidence with importance inline p95 149 ms.
 - **10 Dec 2026, before the live GraphSAGE fusion was merged:** stage-sum p95 9.2 / 12.0 / 16.1 ms (text /
   precheck / full context); graph evidence with edge importance p95 263 ms; one HTTP user p95 32 ms.
 - **27 Oct 2026 (v2, before indexed graph evidence and before /api/precheck):** stage sum p95 14.7 ms text-only,

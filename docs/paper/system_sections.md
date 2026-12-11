@@ -1,6 +1,6 @@
 # Draft paper sections: system, latency and load, explainability
 
-Draft by Aditi, 10 Dec 2026 (latency and load updated after the GraphSAGE fusion was merged). Every number is taken from a result file in the repo; the file is named after each
+Draft by Aditi, 10 Dec 2026 (latency and load updated 11 Dec 2026, after the GraphSAGE fusion and on-request edge importance were merged). Every number is taken from a result file in the repo; the file is named after each
 paragraph so it can be checked. Dataset v3 (`config_v3.yaml`) unless marked v2. Model numbers are the 5-seed,
 tuned re-run of 10 Dec 2026; if the team keeps the earlier 3-seed numbers in the paper, change them together.
 
@@ -33,36 +33,35 @@ The score is then explained with TreeSHAP, the fraud type is named (C1 to C9), a
 is attached in English and Hindi. Each check and the user's later action are stored for review and retraining,
 and Medium or High checks are pushed to the dashboard's live alert page over a WebSocket.
 
-**Suggested figure.** Pipeline: phone app or dashboard → FastAPI → feature store → calibrated XGBoost → TreeSHAP →
-fusion with the live GraphSAGE score → fraud-type categoriser → playbook → storage and live alerts. There is no architecture drawing in `docs/images/`
-yet; one has to be drawn (Python-generated, like the other figures).
+**Figure.** System architecture: `docs/images/architecture.png` (drawn by `ml/graph/paper_figures.py`; the same
+figure is used in `docs/paper/graph_sections.md`, so it should appear only once in the merged paper).
 
 ---
 
 ## B. Latency and load
 
-Source: `docs/results_latency.md` (Experiment G, run on 10 Dec 2026) and `docs/results_load.md` (Locust). Laptop:
-Intel 4-CPU, Windows 11, Python 3.12, in-memory MongoDB and Redis substitutes, load generator on the same machine.
+Source: `docs/results_latency.md` (Experiment G, run on 11 Dec 2026) and `docs/results_load.md` (Locust, same
+day). Laptop: Intel 4-CPU, Windows 11, Python 3.12, in-memory MongoDB and Redis substitutes, load generator on the
+same machine.
 
 The guide sets a target of p95 below 200 ms for one check. Measured one at a time over 300 test-period requests,
-with the GraphSAGE fusion included, the sum of the pipeline stages had a p95 of 11.1 ms for the pre-payment check,
-7.7 ms for a pasted SMS and 19.7 ms for a full-context replay without GraphSAGE edge importance. The live feature
-store has added 1.9 ms at p95 and the fusion only 0.7 ms, and 299 of 300 pre-payment checks used the fused score.
-Over HTTP with one user, the p95 was 28 ms.
+with the GraphSAGE fusion included, the sum of the pipeline stages had a p95 of 15.1 ms for the pre-payment check,
+9.8 ms for a pasted SMS and 23.4 ms for a full-context replay. The fusion itself added 0.7 ms, and all 300
+pre-payment checks and all 300 replays used the fused score. Over HTTP with one user, the p95 was 28 ms.
 
-GraphSAGE edge importance has been the one costly step. With it switched on, building the graph evidence took
-149 ms at p95 instead of 1.6 ms. Edge importance is therefore kept off the pre-payment path.
+GraphSAGE edge importance is the one costly step, so it is computed only when the analyst opens the graph view:
+the first request for a transaction took 322 ms at p95 and a repeated one 2.0 ms, as the result is cached. It is
+never on the pre-payment path.
 
-Under a random arrival rate, one server process met the target up to 30 checks per second (p95 185 ms), and four
-processes up to 60 checks per second (p95 120 ms). Under overload the graph score went over its time budget and
+Under a random arrival rate, one server process met the target up to 20 checks per second (p95 142 ms), and four
+processes up to 60 checks per second (p95 119 ms). Under overload the graph score went over its 50 ms budget and
 the check fell back to XGBoost alone instead of slowing down further.
 
 A Locust test then simulated phone users who each sent a check every one to two seconds, 80% of them pre-payment
-checks and 20% SMS checks. With 10 users (about 7 checks per second), one server process answered with a p95 of
-90 ms and no errors. With 50 users it kept up at 29.1 checks per second, but the p95 rose to 690 ms. At 100 users
-one process saturated at 31.6 checks per second, and 47.6% of checks would have hit the app's 1.5 s limit and
-failed open. Four worker processes kept the p95 at 110 ms for 50 users and 97 ms for 100 users, with at most 0.63%
-of checks failing open.
+checks and 20% SMS checks. One server process kept the p95 at 29 ms for 10 users and 190 ms for 50 users (32
+checks per second), with no errors. At 100 users it saturated at 41 checks per second, and 27.7% of checks would
+have hit the app's 1.5 s limit and failed open. Four worker processes kept the p95 at 22, 33 and 71 ms for 10, 50
+and 100 users, serving 65 checks per second at 100 users with no errors and no check failing open.
 
 **Table suggestion.** Stage p50 / p95 for text-only, pre-payment and full context, from section 1 of
 `docs/results_latency.md`. **Figure:** `docs/images/load_test.png`.
