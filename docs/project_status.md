@@ -279,7 +279,7 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 4. **Demo dates:** the data ends 29 Jun 2026 (v2) / 27 Sep 2026 (v3); a check made "now" sees a long gap since the
    user's last payment. Use `timestamp` in `/api/precheck` to replay inside the data period. The Android app and
    the Locust test always send "now" (no timestamp), as a real phone would; for the demo this mainly makes
-   `b_hours_since_last` large. Each such check is also recorded in the live store (known issue 11).
+   `b_hours_since_last` large. The app's checks enter the live history only when the user pays (known issue 11).
 5. **Edge importance needs torch (fixed on Aditi's laptop).** torch 2.15 (CPU) and torch_geometric 2.8.1 are in
    `requirements.txt` and installed in `venv312`; `/api/health` reports `graph_importance: true` (10 Dec 2026).
    On a laptop without torch the API still runs and only the edge importance is missing.
@@ -299,12 +299,15 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 9. **Payee reputation** is shown as a warning but is not a model feature yet.
 10. **shap 0.52 pitfall:** `TreeExplainer.expected_value` is 0 until `shap_values()` is called once. The API is
     correct; new code must read it after the call.
-11. **Open (Ritesh, found 11 Dec 2026):** (a) "delete my data" removes the user's MongoDB records but not the
-    user's live feature history in Redis (`feat:user:<hash>`, `:ts`, `:payees`; ids are hashed, payee sets also keep
-    the hash). (b) `POST /api/precheck` writes the payment into the feature store at check time, even if the user
-    then cancels, so a repeated check a minute later sees one more payment (an emulator re-check turned High C6).
-    Both need a change in `backend/services/features.py` / `precheck_service.py`; neither affects the reported model
-    scores, which come from the offline evaluation.
+11. **Fixed (Ritesh, 11 Dec 2026).** (a) "Delete my data" now also removes the user's live history from the feature
+    store: `feat:user:<hash>`, `:ts`, `:payees`, the user's hash in every payee's payer set and recent payments and in
+    every device's user set, and any payment still waiting (response field `feature_store`). (b) `/api/precheck` has
+    a new field `defer_record`. With it, the payment is held for 30 minutes and enters the history only when the
+    action `paid` or `paid_anyway` arrives; `cancelled` drops it. The Android app sends `defer_record: true` and
+    reports `paid` (Low) or `paid_anyway` (Medium or higher) on "Continue to pay". Without the field nothing changes,
+    so the tests, Locust and every reported number use the same path as before. Checked: 9 of 9 API checks pass on
+    in-memory and on real Redis 7.4; the end-to-end check still passes (0 / 139,376 mismatches, 4,496 of 4,496
+    fused); on the emulator a cancelled link left the payee unseen, and "Continue to pay" then recorded it.
 
 ---
 

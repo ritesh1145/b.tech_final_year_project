@@ -149,7 +149,7 @@ class PayCheckActivity : AppCompatActivity() {
 
     private fun onContinue() {
         val l = link ?: return finish()
-        risk?.let { if (it.alert) record("paid_anyway") }
+        risk?.let { record(if (it.alert) "paid_anyway" else "paid") }   // the payment then enters the live history
         val view = Intent(Intent.ACTION_VIEW, l.uri)
         @Suppress("DEPRECATION")
         val apps = packageManager.queryIntentActivities(view, 0).filter { it.activityInfo.packageName != packageName }

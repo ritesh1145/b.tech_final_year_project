@@ -8,8 +8,5 @@ node_modules/
 venv311/
 venv312/
 
-# local editor and tool settings
-.claude/
-
 # console log of ml/run_all.py
 run_all.log

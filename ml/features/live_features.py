@@ -168,6 +168,26 @@ class LiveFeatureStore:
         self.update_features(txn, max_amt=mx)
         return f
 
+    def forget_user(self, u) -> dict:
+        """'Delete my data': removes this user's own history (feat:user:<u>, :ts, :payees) and the user's id from the
+        payers / recent-payments of every payee they paid and from every device's user set. The debits counted
+        under the user's own VPA (feat:acct:<v>:out) are keyed by that VPA, not by the user, and expire after 24 h."""
+        h, uk = self.k(u), self._user(u)
+        payees = list(self.r.smembers(f"{uk}:payees"))
+        p = self.r.pipeline()
+        for vh in payees:
+            p.srem(f"feat:vpa:{vh}:payers", h)
+        p.execute()
+        recent = 0
+        for vh in payees:
+            rk = f"feat:vpa:{vh}:recent"
+            mine = [m for m in self.r.zrange(rk, 0, -1) if m.endswith(f"|{h}")]
+            if mine:
+                recent += self.r.zrem(rk, *mine)
+        devices = sum(self.r.srem(dk, h) for dk in self.r.scan_iter("feat:dev:*:users", count=1000))
+        own = self.r.delete(uk, f"{uk}:ts", f"{uk}:payees")
+        return {"user_keys": own, "payees": len(payees), "recent_payments": recent, "devices": devices}
+
     def clear(self):
         """Deletes every feat:* key (not the emb:* embeddings)."""
         keys = list(self.r.scan_iter("feat:*", count=1000))

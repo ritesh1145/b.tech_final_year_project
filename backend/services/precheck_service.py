@@ -112,13 +112,18 @@ def describe(name: str, f: dict) -> str:
 
 
 def score(*, user_id: str, payee: str, amount: float, channel: str, app: Optional[str], device_id: Optional[str],
-          user_vpa: Optional[str], ts: datetime, record: bool, txn_id: str, k: int = 5):
+          user_vpa: Optional[str], ts: datetime, record: bool, txn_id: str, k: int = 5, defer: bool = False):
     """Returns (risk score, band, factors, base value, feature dict, graph info)."""
     txn = {"txn_id": txn_id, "timestamp": pd.Timestamp(ts), "user_id": user_id, "receiver_vpa": payee,
            "device_id": device_id or f"unknown-device:{user_id}", "amount": amount,
            "txn_type": "collect" if channel == "collect" else "debit",          # as in the training data
            "user_vpa": user_vpa}
-    live = features.check_and_record(txn) if record else features.get_features(txn)
+    if record and not defer:
+        live = features.check_and_record(txn)
+    else:
+        live = features.get_features(txn)
+        if record:                                   # recorded later, only if the user goes ahead (features.commit)
+            features.hold(txn)
     f = {**payment_features(amount, ts, payee, app, channel), **live}
     x = np.array([[f.get(c, 0.0) for c in FEATURES]], dtype=np.float32)
     raw = float(MODEL.predict_proba(x)[0, 1])

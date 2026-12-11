@@ -71,6 +71,7 @@ class Api(private val base: String) {
     ): Outcome = withDeadline(timeoutMs) {
         val body = JSONObject()
             .put("user_id", userId).put("payee_vpa", payee).put("amount", amount).put("channel", channel)
+            .put("defer_record", true)   // the server adds it to the history only if the user then pays
         payeeName?.let { body.put("payee_name", it) }
         app?.let { body.put("app", it) }
         deviceId?.let { body.put("device_id", it) }
@@ -105,7 +106,7 @@ class Api(private val base: String) {
         Risk.parse(post("/api/analyze-sms", body, timeoutMs))
     }
 
-    /** What the user did after the warning: cancelled / paid_anyway / ignored / reported. Best effort. */
+    /** What the user did after the check: cancelled / paid / paid_anyway / ignored / reported. Best effort. */
     fun action(predId: String, action: String) {
         runCatching { send("POST", "/api/predictions/$predId/action", JSONObject().put("action", action), 3000) }
     }
