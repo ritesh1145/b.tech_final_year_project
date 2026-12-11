@@ -131,7 +131,7 @@ def evidence_importance():
     if cur:
         pos[cur["target"]] = (4.4, 2.0)
     if dev:
-        pos[dev["target"]] = (1.4, 0.6)
+        pos[dev["target"]] = (1.4, 1.0)
 
     def spread(ids, x, y0, y1):
         for i, n in enumerate(ids):
@@ -169,13 +169,13 @@ def evidence_importance():
                     color="#7b1a12", bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none"), zorder=3)
     for n, (x, y) in pos.items():
         ax.scatter([x], [y], s=520, c=col.get(types.get(n), "#cccccc"), edgecolors="#333333", zorder=2)
-        ax.text(x, y - 0.27, n if len(n) <= 20 else n[:19] + "…", ha="center", va="top", fontsize=8)
+        ax.text(x, y - 0.27, n if len(n) <= 26 else n[:25] + "…", ha="center", va="top", fontsize=8)
     for t, c in col.items():
         ax.scatter([], [], s=80, c=c, edgecolors="#333333", label={"vpa": "payee VPA"}.get(t, t))
     ax.plot([], [], color="#1b2430", lw=3, label="this payment")
     ax.plot([], [], color=cmap(0.9), lw=4, label="earlier link, GraphSAGE importance (thicker = larger)")
     ax.plot([], [], color="#b0b8c1", lw=1.2, ls="--", label="earlier link outside the top-40 edges")
-    ax.legend(loc="lower right", fontsize=8, frameon=False)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.02), ncol=3, fontsize=8, frameon=False)
     s = ev["summary"]
     ax.set_title(f"Evidence graph of a test-period mule fan-in payment ({tid}); GraphSAGE fraud probability {prob:.2f}",
                  fontsize=10.5)

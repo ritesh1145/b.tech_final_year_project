@@ -6,7 +6,7 @@ Fused = w x XGBoost + (1 - w) x GraphSAGE with w chosen on validation PR-AUC (pe
 
 ## Full model (all transactions, SMS + history + graph features)
 Test transactions: 4,998, of which fraud: 373 (7.5%; precision of a random list).
-Fusion weight w per seed: 0.8, 0.8, 0.8, 0.8, 0.8.
+Fusion weight w per seed: 0.8, 0.8, 0.8, 0.8, 0.8. Deployed in the API (`fusion_full.joblib`, xgboost-full-v1+graphsage): w = 0.8 with GraphSAGE seed 42, the same w as the seed-42 row here.
 
 | model | precision@10 | precision@50 | precision@100 | precision@500 |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@ Fusion weight w per seed: 0.8, 0.8, 0.8, 0.8, 0.8.
 
 ## Pre-payment model (payments only, what the app shows before paying)
 Test transactions: 4,496, of which fraud: 323 (7.2%; precision of a random list).
-Fusion weight w per seed: 0.7, 0.7, 0.8, 0.8, 0.7.
+Fusion weight w per seed: 0.7, 0.7, 0.8, 0.8, 0.7. Deployed in the API (`fusion_precheck.joblib`, xgb-precheck-v2+graphsage): w = 0.7 with GraphSAGE seed 42, the same w as the seed-42 row here.
 
 | model | precision@10 | precision@50 | precision@100 | precision@500 |
 |---|---|---|---|---|

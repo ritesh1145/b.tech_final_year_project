@@ -70,7 +70,10 @@ def child():
     live = []
     for r in pick.itertuples():
         payee = None if r.receiver_vpa != r.receiver_vpa else r.receiver_vpa
-        live.append(gs.graph_score(r.user_id, payee, r.device_id, float(r.amount), now)["graphsage_prob"])
+        g = gs.graph_score(r.user_id, payee, r.device_id, float(r.amount), now)
+        live.append(g["graphsage_prob"])
+        if g["graphsage_prob"] is None:
+            reasons["live: " + g.get("reason", "?")] = reasons.get("live: " + g.get("reason", "?"), 0) + 1
     print("RESULT " + json.dumps({
         "import_s": t_import, "ready_s": t_ready, "test_prepared_s": t_test,
         "test_prepare_job_s": gs.GNN["test_prepared_s"], "test_days": gs.GNN["test_days"],
@@ -94,8 +97,9 @@ def main_():
     from config import load_config, path
     before = run({"GRAPH_CACHE_DAYS": "8", "GRAPH_PREPARE_TEST": "0"})
     after = run({})
-    same = sum(a == b for a, b in zip(before["live"], after["live"]))
-    none_live = sum(a is None for a in after["live"])
+    pairs = [(a, b) for a, b in zip(before["live"], after["live"]) if a is not None and b is not None]
+    same = sum(a == b for a, b in pairs)
+    none_b, none_a = sum(a is None for a in before["live"]), sum(b is None for b in after["live"])
 
     def row(name, r):
         tp = f"{r['test_prepared_s']:.1f} s ({r['test_days']} days in {r['test_prepare_job_s']:.1f} s, background)" \
@@ -125,7 +129,8 @@ prepared in a background thread after "now", so checks are served meanwhile (a r
 back for that one request, as before).
 
 **Live checks unchanged:** the GraphSAGE probability of the same {N} payments scored at "now" is identical in
-both runs for {same} of {N} ({none_live} fell back in the second run). "Now" is prepared first and pinned in the cache,
+both runs for {same} of the {len(pairs)} payments scored in both runs (fallbacks to XGBoost alone: {none_b} before,
+{none_a} after; a fallback means the graph score missed its time budget or day, not a different value). "Now" is prepared first and pinned in the cache,
 so test-period days never evict it.
 
 Settings: `GRAPH_CACHE_DAYS` (default: number of test-period days; "now" is pinned on top),

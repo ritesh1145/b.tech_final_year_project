@@ -44,8 +44,8 @@ optimistic; the step-by-step gains are the claim.
 | 5. Fraud types + advice | Done | rules -> classifier -> SHAP fallback for C1-C9; playbook EN/HI; Experiment I on v2 and v3 | - |
 | 6. Storage + feedback | Built | MongoDB storage, feedback, payee reports, reputation, hashing, 7-day SMS TTL; in-memory fallback | **never run against a real MongoDB** |
 | 7. Dashboard + Android | **Built** | 6 dashboard pages + pre-payment check form; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open | tested on the emulator only; real-phone test pending |
-| 8. GraphSAGE + fusion | Mostly | GraphSAGE, fusion, **indexed evidence (~30x faster), edge importance, embedding cache, live score, Experiment F** | live GraphSAGE score not yet fused into the API |
-| 9. Retraining loop | Not started | stored checks + labels exist to build on | `ml/retrain.py`, shadow mode, drift monitoring |
+| 8. GraphSAGE + fusion | Done | GraphSAGE, fusion, indexed evidence (~30x faster), **live GraphSAGE score fused into `/api/precheck` and `/api/analyze-txn`** (v3 precheck PR-AUC 0.709 -> 0.722, end-to-end check PASS, `docs/v3/results_live_graph.md`), edge importance on request, test-period graph cache for replays, Experiments E and F, explanation quality | - |
+| 9. Retraining loop | Done | `ml/retrain.py` (feedback labels, rolling window, shadow model, promote only if the validation gain > 1 std and alerts within budget, rollback), drift (`ml/drift.py`, `GET /api/drift`), Experiment H on a 13-week v3 stream (`docs/v3/results_retrain.md`) | a stream with injected drift (the generator is stationary, so retraining showed no gain) |
 | 10. Experiments + paper | Partly | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
 
 **Summary.** All the pieces of a live pre-payment check now exist and are connected: phone app or dashboard ->
@@ -133,12 +133,22 @@ Advice before and after payment in English and Hindi (`backend/playbooks/playboo
 recovery steps come first (1930, cybercrime.gov.in, bank).
 
 ### 4.5 Graph side (Pareekshit)
+Numbers from v3 (`config_v3.yaml`), 10-11 Dec 2026, Pareekshit's laptop (4 CPUs, Windows 10, Python 3.12) unless noted.
+
 | Piece | File | Result |
 |---|---|---|
+| GraphSAGE (Experiment C) | `ml/graph/train_graphsage.py` | test PR-AUC 0.688 ± 0.012 (graph structure only 0.624); recall 1.0 on Mule Fan-In / Forwarding / Shared-Device Ring (`docs/v3/results_gnn.md`) |
+| Tuning | `ml/graph/tune_graphsage.py` | hidden size, layers, neighbours, learning rate on validation PR-AUC; no setting beat the current one by more than 1 std, so the model is unchanged (`docs/v3/results_gnn_tuning.md`) |
+| Fusion (Experiment D) | `ml/fusion.py` | XGBoost A+B+C 0.753 -> fused 0.763 PR-AUC; without hand-made graph features 0.702 -> 0.753 (`docs/v3/results_fusion.md`) |
+| Live GraphSAGE score fused into the API | `ml/graph/live_score.py`, `ml/fusion_live.py`, `backend/services/graph_service.py` | precheck PR-AUC 0.709 -> 0.722, recall at High 0.659 -> 0.676, alerts 0.102 -> 0.080; end-to-end check PASS, 4,496 / 4,496 fused, p95 32.8 ms (`docs/v3/results_live_graph.md`, `results_precheck_check.md`) |
+| Replays (dashboard) | `GraphScorer` cache | every test-period day prepared at start-up, cache = test period + "now" (pinned); 300 / 300 replays over all 30 test days fused (`docs/results_latency.md`, Aditi); 300 random replays right after start-up: 76 / 300 fused before (8-day cache) -> 300 / 300 after; cost 34.6 MB of embeddings, 30 test days prepared in 13.1 s in the background after "now" is ready; "now" scores identical (`docs/v3/results_replay_fusion.md`) |
 | Evidence subgraph, indexed | `ml/graph/evidence.py` (`EventIndex`) | identical output on every test txn, ~1 ms instead of ~15-45 ms (`docs/results_graph_speed.md`) |
-| Edge importance (gradient saliency) | `ml/graph/edge_importance.py` | +37 ms mean / 79 ms p95 per check; needs torch; `GRAPH_IMPORTANCE=0` turns it off |
-| Embedding cache + live score | `ml/graph/embedding_cache.py`, `ml/graph/live_score.py` | 0.26 ms median per check, refresh 2.5 s; live PR-AUC 0.727 (v3) |
-| Experiment F (v3) | `ml/graph/experiment_f.py` | importance finds true ring accounts: precision@3 0.60 vs 0.34 random |
+| Edge importance, on request | `ml/graph/edge_importance.py`, `GET /api/graph-importance/{txn_id}` | not inside any check any more; identical output on all 4,998 test txns (`docs/v3/results_importance_parity.md`); first request p95 322 ms, cached 2.0 ms, analyze-txn p95 26 ms (`docs/results_latency.md`, Aditi); runs in one dedicated thread (memory flat: 600 -> 619 MB over the parity run) |
+| Explanation quality | `ml/graph/explanation_quality.py` | all 11 fraud scenarios: top-5 edges are earlier fraud links 57% of the time vs 9% base rate; removing them moves the score 72x more than 5 random edges (`docs/v3/results_explanation_quality.md`) |
+| Experiment E (precision@k) | `ml/evaluation/precision_at_k.py` | pre-payment, fused: precision@100 1.000, @500 0.476 (best possible 0.646) (`docs/v3/results_precision_at_k.md`) |
+| Experiment F (ring accounts) | `ml/graph/experiment_f.py` | 5 seeds, 21 test txns: precision@3 0.683 ± 0.080 vs 0.342 random; 46 txns incl. validation days 0.575 ± 0.053 vs 0.304 (`docs/v3/results_gnn.md`) |
+| Drift + retraining (Experiment H) | `ml/drift.py`, `ml/retrain.py` | 13-week stream: never 0.662, weekly 0.661, on drift 0.662 PR-AUC; the stream never drifted (max score PSI 0.055), the gate blocked 55 candidates (`docs/v3/results_retrain.md`) |
+| Paper | `docs/paper/graph_sections.md`, `ml/graph/paper_figures.py` | graph, GraphSAGE, fusion, explanations, Experiments C/D/E/F/H; figures `docs/images/architecture.png`, `evidence_importance.png`, `retrain_weekly.png` |
 
 ### 4.6 Live feature store and pre-payment check (Ritesh)
 | Piece | File | Result |
@@ -228,7 +238,11 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 ---
 
 ## 7. Known issues and limitations
-1. **Live GraphSAGE score is not fused into `/api/precheck` or `/api/analyze-txn`** (`live_score.py` works on its own).
+1. ~~Live GraphSAGE score is not fused into the API~~ **Fixed 10 Dec 2026 (Pareekshit):** `/api/precheck` and
+   `/api/analyze-txn` use the fused, calibrated XGBoost + GraphSAGE score (v3 weights 0.7 / 0.8 for XGBoost) and fall
+   back to XGBoost alone if the graph score is late or missing (`/api/health` -> `graph_score`). End-to-end check:
+   4,496 of 4,496 v3 test prechecks fused, scores identical to the offline pipeline, p95 32.8 ms
+   (`docs/v3/results_precheck_check.md`).
 2. **MongoDB and Redis never tested on real servers** (in-memory mongomock / fakeredis only; Docker not installed on Aditi's laptop).
 3. **Precheck Medium band on v3 (fixed).** The guide rule alone (Medium = recall >= 0.9) flagged ~76% of v3 test
    payments; a 10% alert budget (`ml/risk.py`, config `risk.alert_budget`) now caps it: 10.7% Medium+, recall 0.720.
@@ -242,6 +256,8 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
    longer computes it; the graph view calls `GET /api/graph-importance/{txn_id}` (first request p95 322 ms, cached
    2.0 ms, latency re-run 11 Dec). The graph cache now holds the whole test period, so replays over all 30 test
    days are fused (300/300). Locust with 4 workers and 100 users: p95 71 ms, 0% fail-open.
+   Follow-up (Pareekshit, 11 Dec): running the importance gradient pass in the web server's request threads made
+   memory grow by ~0.3 MB per request; it now runs in one dedicated thread (flat over all 4,998 test transactions).
 7. **Parser (v3, 10 Dec 2026):** lakh / crore amounts, "postpaid" read as a debit, Hinglish / Devanagari debit and
    credit wording, bill receipts and bare website links are fixed. Still open: some urgency wording ("expire
    tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests, and no fully blind

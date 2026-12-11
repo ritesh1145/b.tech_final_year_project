@@ -61,7 +61,10 @@ else:
 IMPORTANCE_CACHE_SIZE = int(os.environ.get("GRAPH_IMPORTANCE_CACHE", "256"))
 _imp_cache: "dict[str, dict]" = {}                     # txn_id -> raw edge_importance() result, insertion = LRU order
 _imp_lock = threading.Lock()
-_imp_compute = threading.Lock()                       # edge_importance sets masks on the shared model: one at a time
+# edge_importance runs a torch gradient pass and sets masks on the shared model. It runs in ONE dedicated thread:
+# one at a time (masks), and torch's per-thread state is not rebuilt in every request thread (running it in
+# FastAPI's request threads made memory grow by ~0.3 MB per request; one thread keeps it flat).
+_IMP_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="edge-importance")
 
 
 def _importance_raw(txn_id: str) -> dict:
@@ -71,8 +74,7 @@ def _importance_raw(txn_id: str) -> dict:
         if hit is not None:
             _imp_cache[txn_id] = hit
             return hit
-    with _imp_compute:
-        imp = edge_importance(txn_id, top=40)
+    imp = _IMP_POOL.submit(edge_importance, txn_id, 40).result()
     with _imp_lock:
         _imp_cache[txn_id] = imp
         while len(_imp_cache) > IMPORTANCE_CACHE_SIZE:
