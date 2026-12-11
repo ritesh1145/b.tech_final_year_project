@@ -26,7 +26,7 @@ Passes: every single rule stays below F1 0.5 (best 0.222), well below the models
 | A+B+C | time-ordered (honest) | 0.753 ± 0.001 | 0.881 ± 0.042 | 0.668 ± 0.018 | 0.759 ± 0.009 |
 | A+B+C | random stratified | 0.732 ± 0.020 | 0.889 ± 0.042 | 0.625 ± 0.022 | 0.733 ± 0.019 |
 
-Random minus time-ordered PR-AUC: SMS only (A) -0.010, A+B+C -0.021. The random split looks better, because it mixes transactions of the same fraud event into train and test. We still report the time-ordered split as the main result, because it matches deployment: the model is always tested on later transactions than it was trained on.
+Random minus time-ordered PR-AUC: SMS only (A) -0.010, A+B+C -0.021. The random split scores lower here and depends on how each fraud event is cut between train and test (see the std over seeds). We still report the time-ordered split as the main result, because it matches deployment: the model is always tested on later transactions than it was trained on.
 
 ## 3. Precision-recall curves (A+B+C, seed 42)
 ![PR curves](images/eval_pr_curves.png)

@@ -50,12 +50,14 @@ within about 1 s, show "couldn't verify, be careful" and let the user continue.
 | full A+B+C model on the same payments (needs the SMS) | 0.992 | 0.738 |
 | recall / precision at High | 0.978 / 0.822 | 0.666 / 0.766 |
 | recall / precision at Medium or higher | same as High (no Medium band) | 0.720 / 0.486 |
-| share of payments Medium or higher | 9.4% | 10.7% (guide's rule alone: about 70%) |
+| share of payments Medium or higher | 9.4% | 10.7% (guide's rule alone: 76.2%) |
 | end-to-end check: API features vs offline | 0 mismatches of 62,140 | 0 mismatches of 139,376 |
 | API score vs offline model | identical | identical |
-| server latency per check, p50 / p95 | 5.6 / 8.4 ms | 10.1 / 17.9 ms |
+| server latency per check, p50 / p95 (with the GraphSAGE fusion, in-memory stores) | 16.0 / 24.9 ms | 18.7 / 32.8 ms |
+| same check on real MongoDB 7.0 + Redis 7.4 (Docker, 11 Dec 2026) | not run | 12.8 / 22.8 ms |
 
-Reports: `docs/results_precheck.md`, `docs/results_precheck_check.md` (and the same in `docs/v3/`).
+Reports: `docs/results_precheck.md`, `docs/results_precheck_check.md` (and the same in `docs/v3/`); real servers:
+`docs/v3/results_precheck_check_real.md`.
 Checking before the SMS exists costs little: 0.019 PR-AUC on v2, 0.025 on v3.
 
 The backend serves v3 by default (`backend/main.py`); `$env:UPI_CONFIG="config.yaml"` before `uvicorn` serves v2.

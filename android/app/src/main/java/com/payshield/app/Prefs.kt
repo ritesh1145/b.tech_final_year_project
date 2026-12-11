@@ -11,7 +11,8 @@ object Prefs {
     const val DEFAULT_USER = "U0465"
     const val DEFAULT_DEVICE = "D0465"
 
-    /** How long a pre-payment check may take before the app fails open (guide 7.2 e: about 1 second). */
+    /** How long a pre-payment check may take before the app fails open (guide 7.2 e: about 1 second).
+     *  One deadline for the whole check, enforced in Api.withDeadline. */
     const val CHECK_TIMEOUT_MS = 1500
 
     private fun sp(c: Context) = c.getSharedPreferences("payshield", Context.MODE_PRIVATE)
@@ -21,12 +22,23 @@ object Prefs {
     fun deviceId(c: Context): String = sp(c).getString("device", DEFAULT_DEVICE) ?: DEFAULT_DEVICE
     fun hindi(c: Context): Boolean = sp(c).getBoolean("hindi", false)
 
-    fun save(c: Context, server: String, user: String, device: String, hindi: Boolean) {
+    /** UPI app chosen in Settings (one of UpiApps.NAMES), or null for "automatic". */
+    fun upiApp(c: Context): String? = sp(c).getString("upi_app", null)?.takeIf { it in UpiApps.NAMES }
+
+    /** UPI app the user picked under "Pay anyway" last time, or null. */
+    fun lastApp(c: Context): String? = sp(c).getString("last_app", null)?.takeIf { it in UpiApps.NAMES }
+
+    fun setLastApp(c: Context, name: String) {
+        sp(c).edit().putString("last_app", name).apply()
+    }
+
+    fun save(c: Context, server: String, user: String, device: String, hindi: Boolean, upiApp: String?) {
         sp(c).edit()
             .putString("server", server.trim().ifEmpty { DEFAULT_SERVER })
             .putString("user", user.trim().ifEmpty { DEFAULT_USER })
             .putString("device", device.trim().ifEmpty { DEFAULT_DEVICE })
             .putBoolean("hindi", hindi)
+            .putString("upi_app", upiApp?.takeIf { it in UpiApps.NAMES })
             .apply()
     }
 }

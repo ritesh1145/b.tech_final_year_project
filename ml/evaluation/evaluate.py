@@ -237,7 +237,9 @@ split_verdict = ("Random minus time-ordered PR-AUC: " + ", ".join(f"{f} {g:+.3f}
                     "already computed only from earlier transactions, so a random split leaks little. "
                     if max(abs(g) for g in gaps.values()) < 0.02 else
                     "The random split looks better, because it mixes transactions of the same fraud event into "
-                    "train and test. ")
+                    "train and test. " if max(gaps.values()) >= 0.02 else
+                    "The random split scores lower here and depends on how each fraud event is cut between train "
+                    "and test (see the std over seeds). ")
                  + "We still report the time-ordered split as the main result, because it matches deployment: "
                    "the model is always tested on later transactions than it was trained on.")
 rep = f"""# Evaluation checks (time-ordered split unless stated)

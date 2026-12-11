@@ -64,18 +64,41 @@ adb shell "cmd notification post -S bigtext -t 'Payment request' req1 'rahul.408
 
 Every check also appears on the dashboard's live alerts page (WebSocket `/ws/alerts`) when it is Medium or higher.
 
-## Checked on the emulator (Pixel 7a, Android 16, backend on v3)
-| Test | Result |
-|---|---|
-| Payment link to a mule account (`deepa.1482@okicici`, Rs 21,293) | High 0.96, Mule network (C8), 3 reasons, advice |
-| Same flow with the QR channel (`gurpreet_7501@ybl`) | High 0.96, C8, advice in Hindi |
-| Everyday payment (`zomato@hdfcbank`, Rs 262) | Low 0.02, "Nothing unusual" |
-| Report this payee | payee reputation 1.0 -> 0.85, report count 1 |
-| Don't pay | stored as `user_action: cancelled` |
-| Phishing SMS sent to the emulator | "High risk message" notification within seconds; card: Phishing / KYC (C3) |
-| Collect-request notification | "High risk collect request" warning |
-| Backend stopped | "Couldn't verify this payment...", payment can still continue |
-| QR scanner | opens (Google code scanner) |
+## What the app sends with a check
+`POST /api/precheck` body: `user_id`, `device_id` (Settings), `payee_vpa`, `payee_name`, `amount`, `channel`
+(`link` / `qr` / `collect` / `manual`), the link's note `tn` as `text`, and **`app`**: the UPI app the payment will be
+made with, as one of the six names the model was trained on (`GPay`, `PhonePe`, `Paytm`, `BHIM`, `AmazonPay`, `Cred`;
+`a_app_*` features, `APPS` in `ml/features/build_features.py`). It is chosen in this order (`UpiApps.kt`):
+
+1. the app picked in **Settings -> UPI app you pay with**;
+2. otherwise the app the user picked under **Pay anyway** last time (saved when the payment is forwarded);
+3. otherwise the only known UPI app installed on the phone;
+4. otherwise `GPay`.
+
+For a collect request the app is the UPI app that showed the notification (its package name), if it is one of
+the six. No timestamp is sent, so the server uses "now" (see known issue 4 in `docs/project_status.md`).
+
+## Checked on the emulator (11 Dec 2026, Pixel 7a emulator, Android 16, backend v3 with the live GraphSAGE fusion)
+Backend on the same laptop (`STORAGE=memory`, in-memory feature store), APK built from the current code.
+Scores are the fused XGBoost + GraphSAGE scores; they depend on what was checked earlier in the same session,
+because every check is written to the live feature store (see "Found while testing" below).
+
+| # | Test | Result |
+|---|---|---|
+| 1 | Payment link to a mule account (`deepa.1482@okicici`, Rs 21,293.43) | pass: High 0.98, Mule network (C8), reasons, advice; sent `app=GPay`, `a_channel_link=1` |
+| 2 | QR channel (`gurpreet_7501@ybl`, Rs 14,728) | pass: High 0.86, Account takeover (C6) (C8 on 10 Dec before the fusion) |
+| 3 | Everyday payment (`jiomart@icici`, Rs 359.33) | pass: Low 0.02, "Nothing unusual" |
+| 4 | Shop QR without an amount (`pa`, `pn`, `mc`, `tr`, `tn`, `cu`, no `am`) | pass: asks for the amount, checks Rs 450 |
+| 5 | **Pay anyway** with a UPI app installed (a test app registered for `upi://pay`) | pass: the UPI app receives `upi://pay?pa=shop.sharma%40okaxis&pn=Sharma%20Kirana&mc=5411&tr=QRT9902&tn=Groceries%20%26%20milk&cu=INR&am=450.00`: every field kept, typed amount added, URL-encoded; `last_app` saved |
+| 6 | Phishing SMS sent to the emulator | pass: "High risk message" notification; Phishing / KYC (C3), 0.997 |
+| 7 | Collect-request notification (`rahul.4086@okhdfcbank`, Rs 26,213) | pass: "High risk collect request" warning; Collect-request scam (C1), 0.86 |
+| 8 | Report this payee | pass: reputation 1.0 -> 0.85, reports 0 -> 1 |
+| 9 | Don't pay | pass: stored as `user_action: cancelled` |
+| 10 | Advice in Hindi | pass |
+| 11 | Server not running (nothing on the port) | pass: "Couldn't verify this payment...", Continue still works |
+| 12 | Server that accepts the connection and answers one byte every 0.5 s | pass: "Couldn't verify" shown 2.1 s after the launch command (both runs; includes opening the screen). The old code (`connectTimeout` + `readTimeout`) was still waiting after 10.4 s: each byte restarts the read timeout, so it could wait for ever |
+| 13 | Settings -> UPI app = PhonePe | pass: next check sends `a_app_PhonePe=1` |
+| 14 | QR scanner | opens (Google code scanner; checked 10 Dec) |
 
 Screenshots: `docs/images/app_*.png`.
 
@@ -87,43 +110,60 @@ Screenshots: `docs/images/app_*.png`.
 - Plain HTTP is allowed for the local demo backend (`network_security_config.xml`); a real deployment would use
   HTTPS only.
 
-## Real-phone test (open)
-Status on 10 Dec 2026: **not run yet.** The laptop used for the latency and load tests has no Android SDK, `adb`
-or Android Studio, so the APK could not be built or installed there. Fill this table on a real phone; put
-screenshots in `docs/images/phone_*.png`.
+## Real-phone test (11 Dec 2026, partly done)
+Run by Ritesh on 11 Dec 2026, about 18:00-18:20 IST, with the APK built from the code below (debug build).
+**Phone: OPPO A78 (CPH2565), Android 15 (API 35)**, ColorOS. UPI apps installed: GPay, PhonePe, Paytm, Amazon Pay,
+CRED, plus a bank app (iMobile). Backend on the laptop: `uvicorn main:app --host 0.0.0.0 --port 8000`, config
+`config_v3.yaml`, in-memory storage and feature store, live GraphSAGE fusion on. The laptop was connected to the
+phone's mobile hotspot (phone 10.152.237.119, laptop 10.152.237.143); the app's server was set to
+`http://10.152.237.143:8000`. Links were opened with `adb shell am start -a android.intent.action.VIEW -d 'upi://pay?...'`
+(the same intent a tapped link sends); everything else was done on the phone's screen.
 
-Setup: backend with `..\venv312\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000` (allow it through
-Windows Firewall on private networks); phone on the same Wi-Fi; in the app's Settings set the server to
-`http://<laptop Wi-Fi IP>:8000` (`ipconfig` -> "Wireless LAN adapter Wi-Fi" -> IPv4); the home screen should say
-"Connected · data v3".
+Setup notes for OPPO / ColorOS: turn on Developer options -> **USB debugging** and **Install via USB**, set the USB
+mode to *File transfer* (not USB tethering), and accept "Allow USB debugging?". `adb shell pm grant` is refused on
+this phone, so the SMS and notification permissions must be allowed in the app (or in Settings -> Apps).
 
-Phone model / Android version: ____________________ · UPI apps installed: ____________________
-
-| # | Test | Expected | Pass / fail | Notes |
+| # | Test | Expected | Result | Notes |
 |---|---|---|---|---|
-| 1 | Open `upi://pay?pa=deepa.1482@okicici&pn=Deepa&am=21293.43` (e.g. from a note or chat) | check screen, High, Mule network (C8), 3 reasons, advice | | |
-| 2 | Scan `docs/images/demo_qr_fraud.png` from the laptop screen | High, C8 | | |
-| 3 | Scan `docs/images/demo_qr_safe.png` | Low | | |
-| 4 | Scan a real shop QR code without an amount | asks for the amount, then checks | | |
-| 5 | Real bank SMS format: forward / receive a real debit SMS from your bank | Low or no warning | | |
-| 6 | Phishing SMS (send from a second phone): "Your SBI account will be blocked today. Update KYC at http://sbi-kyc-verify.in" | "High risk message" notification, card: Phishing / KYC (C3) | | |
-| 7 | Collect request: ask a friend to send a small collect request in GPay / PhonePe | warning notification if Medium / High; note the exact notification wording | | |
-| 8 | **Report this payee** on test 1 | dashboard / `/api/entity/deepa.1482@okicici/risk` shows one more report | | |
-| 9 | **Don't pay** on test 1 | stored as `user_action: cancelled` (History page) | | |
-| 10 | Settings -> Advice in Hindi, repeat test 2 | advice in Hindi | | |
-| 11 | Stop the backend (Ctrl+C), repeat test 1 | "Couldn't verify this payment..." within ~1.5-3 s; Pay anyway still works | | |
-| 12 | **Pay anyway** on test 3 with a real UPI app (GPay / PhonePe / Paytm) | UPI app opens with payee `jiomart@icici` and Rs 359.33 filled in; **stop before the PIN** | | |
-| 13 | Pay anyway on test 4 (typed amount) | UPI app opens; check whether the typed amount is filled in (see bug 2 below) | | |
+| 1 | Open `upi://pay?pa=deepa.1482@okicici&pn=Deepa&am=21293.43` | High, Mule network (C8), reasons, advice | **pass** | High 0.98, C8; 2 reasons shown ("Amount Rs 21,293", "2 different people have paid this payee") and advice (`images/phone_link_high.png`) |
+| 2 | Scan `docs/images/demo_qr_fraud.png` from the laptop screen | High, C8 | **not done** | skipped |
+| 3 | Scan `docs/images/demo_qr_safe.png` | Low | **not done** | skipped |
+| 4 | Scan a real QR code without an amount | asks for the amount, then checks | **pass (first half)** | the scanner read a real personal UPI QR code and the app asked "How much are you paying ...?"; the check after the amount was not run on that code (the same amount flow passed in test 13) |
+| 5 | Real bank SMS | Low or no warning | **not done** | the SMS permission was not granted on the phone |
+| 6 | Phishing SMS from a second phone | "High risk message" notification, C3 | **not done** (background) | not sent. The same text pasted into the app's *Check SMS* box: High 1.00, Phishing / KYC (C3), 3 reasons, Hindi advice (`images/phone_sms_check.png`) |
+| 7 | Real collect request | warning if Medium / High; note the notification wording | **not done** | no collect request was sent, so the UPI apps' notification wording is still unknown and `TextScan` is unchanged. The notification-listener permission was granted |
+| 8 | **Report this payee** | one more report | **pass** | done on `gurpreet_7501@ybl` (High 0.86, C8): reputation 1.0 -> 0.85, reports 0 -> 1 |
+| 9 | **Don't pay** on test 1 | `user_action: cancelled` | **pass** | stored as `cancelled` |
+| 10 | Advice in Hindi | advice in Hindi | **pass** | Devanagari shown correctly (`images/phone_hindi.png`); this repeat check of test 1 came back C6 instead of C8 because the earlier checks were recorded in the live store (`project_status.md`, known issue 11) |
+| 11 | Backend stopped, repeat a check | "Couldn't verify" within about 1.5 s; can continue | **pass** | "Couldn't verify this payment (The check took too long)" with *Continue without check* (`images/phone_fail_open.png`). It was already on the screenshot taken 1.6-2.6 s after the launch command, which includes the app's start; ColorOS blocks screen recording over adb, so a finer time could not be measured |
+| 12 | **Pay anyway** with PhonePe / Paytm (`jiomart@icici`, Rs 359.33) | UPI app opens with payee and amount; stop before the PIN | **not checked** | the app's *Pay with* list offered CRED, GPay, iMobile, PhonePe, Paytm and Amazon Pay. PhonePe opened its login screen; Paytm asked for the phone's screen-lock PIN (app lock), which was not entered |
+| 13 | Pay anyway on a link without an amount (typed Rs 450) with GPay | UPI app opens with the typed amount | **pass** | GPay showed UPI ID `jiomart@icici`, Rs 450.00 and the note "Groceries test" (`pa`, `am`, `tn` forwarded); left with Back, no payment. GPay blocks screenshots, so this was read from the screen text. The name GPay shows is the UPI ID's registered owner from the bank, not the `pn` of the link |
 
-### Found by reading the code (10 Dec 2026), for Ritesh to check on the phone
-1. **Fail-open can take about 3 s, not 1.5 s.** `Api.open()` sets `connectTimeout` and `readTimeout` to 1.5 s
-   each, so a server that accepts the connection slowly and then answers slowly holds the check for up to ~3 s.
-   One overall deadline (e.g. a `Future.get(1500 ms)` around the call) would match the documented 1.5 s.
-2. **Typed amount is not passed on.** For a QR code or link without an amount, the app asks for the amount and checks
-   that amount, but **Pay anyway** forwards the original link (`l.uri`) without `am`, so the UPI app opens with an
-   empty amount and the user may pay a different amount than the one checked.
-3. **Checks use "now" and no UPI app name.** `precheck()` sends no `timestamp` and `app = null`. The v3 history
-   ends on 27 Sep 2026, so every phone check sees months since the user's last payment (known issue 4), and
-   the app features are all 0. Both shift the score away from the replayed results in the table above.
+Not done and why: tests 2, 3, 5, 6 (background), 7 and 12 need actions on the phone (scanning the demo codes from
+the laptop screen, allowing the SMS and notification permissions, a second phone or UPI account, unlocking PhonePe /
+Paytm), which were skipped in this session.
+
+### Found by reading the code (10 Dec 2026) - fixed 11 Dec 2026
+1. **Fail-open could take much longer than 1.5 s - fixed.** `Api.open()` set `connectTimeout` and `readTimeout` to
+   1.5 s each; a server that trickles its answer restarts the read timeout with every byte, so the check could hang
+   (emulator test 12: still waiting after 10.4 s). `Api.precheck()` now runs the call in a thread and waits at most
+   `CHECK_TIMEOUT_MS` (1.5 s) for the whole check (`Future.get`), then shows "Couldn't verify" and drops a late answer.
+2. **Typed amount not passed on - fixed.** For a QR code or link without `am` the app used to forward a new link with
+   only `pa`, `pn`, `am` and `cu`, dropping `tn` and merchant fields (`mc`, `tr`) that shop QR codes carry.
+   `UpiLink.withAmount()` now keeps every field of the original link and adds the typed `am` (emulator test 5).
+3. **No UPI app name - fixed** (see "What the app sends"). Checks still use "now" (known issue 4).
 4. To check on the phone: some UPI apps refuse payments to personal UPI ids that arrive through an external
    `upi://` link (a security block in the UPI app, not in this app). Note which apps do this in test 12.
+
+### Found while testing on the emulator (11 Dec 2026)
+5. **"Pay anyway" could not see any UPI app on Android 11+ - fixed.** The manifest's `<queries>` asked only for the
+   `upi` scheme; UPI apps register `upi://pay` (scheme and host), so the package-visibility filter hid them and the
+   app always said "No UPI app is installed". `<queries>` now also lists `scheme="upi" host="pay"` (emulator test 5).
+6. **A check counts as a payment in the live features even if the user does not pay** (backend, not the app):
+   `/api/precheck` writes the payment into the feature store right after scoring. A second check to the same shop a
+   minute later was High, Account takeover, because of "1 payment to this payee in the last hour" and "1 minute since
+   your last payment". Replays and the end-to-end check send each payment once, so their numbers are not affected; a
+   real app should write the payment only when it is made (or on `user_action: paid_anyway`).
+7. Debug builds log financial-looking notifications and each collect check under the tag `PayShield`
+   (`adb logcat -s PayShield`), so the exact wording of each UPI app's collect request can be read on a real phone;
+   release builds log nothing.

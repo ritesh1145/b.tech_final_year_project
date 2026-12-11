@@ -20,21 +20,36 @@ prototype, not a production system.
 
 ---
 
-## Key results (test period, mean of 3 seeds)
+## Key results (test period, mean of 5 seeds 42-46, tuned XGBoost)
 
-| Model | Dataset v2 PR-AUC | Dataset v3 PR-AUC |
-|---|---|---|
-| XGBoost, SMS features only | 0.929 | 0.629 |
-| + user history | 0.975 | 0.693 |
-| + graph features (full model) | 0.993 | 0.736 |
-| + GraphSAGE fusion | 0.993 | **0.754** |
-| **Pre-payment check (no SMS needed)** | **0.971** | **0.696** |
+**Model comparison** (what the paper compares; each model trained and evaluated offline):
 
-- Every added information source helps: history, then the account graph, then the learned GraphSAGE embedding.
-- Checking **before** paying costs only about 0.02 PR-AUC compared with waiting for the SMS.
-- A pre-payment check takes about **7-12 ms** on the server (p95; target < 200 ms).
-- Live features match the offline training features exactly (0 mismatches over 210,000 / 450,000 values).
+| Model | Dataset v2 PR-AUC | Dataset v3 PR-AUC | Source |
+|---|---|---|---|
+| XGBoost, SMS features only (A) | 0.928 | 0.636 | `docs/results.md`, `docs/v3/results.md` |
+| + user history (A+B) | 0.975 | 0.702 | same |
+| + graph features (A+B+C, full model) | 0.993 | 0.753 | same |
+| + GraphSAGE fusion | 0.993 (w = 1.00) | **0.763** | `results_fusion.md` |
+| **Pre-payment check (no SMS needed), calibrated XGBoost** | **0.973** | **0.713** | `results_precheck.md` |
+
+**Live system** (what `POST /api/precheck` runs: the precheck XGBoost fused with the live GraphSAGE score, then
+calibrated; `results_live_graph.md`): PR-AUC **0.971** (v2) / **0.722** (v3), mean of 5 seeds. In that file the
+same XGBoost without GraphSAGE scores 0.970 / 0.709; it differs from 0.973 / 0.713 above only because the
+calibration is fitted in float64 there and in float32 in `train_precheck_model.py`. The deployed v3 model (seed 42)
+goes from 0.706 to 0.722 with the fusion; on v2 validation picks w = 1.0, so the fusion changes nothing.
+
+- History and the account graph each add to the SMS features; on v3 the learned GraphSAGE embedding adds +0.010
+  on top (on v2 it adds nothing).
+- Checking **before** paying costs little: precheck vs full model on the same payments 0.973 vs 0.992 (v2) and
+  0.713 vs 0.738 (v3) (`results_precheck.md`, seed 42).
+- Speed (v3, 11 Dec 2026, `docs/results_latency.md`): one pre-payment check p95 **9.4 ms** as measured by the API
+  (15.1 ms summed over all stages incl. storage); target < 200 ms. Load (`docs/results_load.md`): 4 workers, 100
+  phone users p95 **71 ms** with the in-memory stores and **43 ms with real MongoDB and Redis** (Docker), 0 errors,
+  no check over the app's 1.5 s fail-open limit.
+- Live features match the offline training features exactly (0 mismatches over 210,000 / 450,000 values, v2 / v3).
 - v3 (30k txns, 180 days, 2% label noise, all 9 fraud types) is deliberately harder than v2 (15k txns, 90 days).
+- Limitation: the SMS-only model does not carry over to SMS from another generator (seed_2500 set, v3 PR-AUC 0.654,
+  75.4% of legitimate SMS flagged; `docs/v3/results_seed2500.md`).
 
 ---
 
@@ -87,10 +102,29 @@ Stop with `Ctrl+C` in each terminal.
 Every check then shows up in *History*, Medium/High checks in *Live alerts* and the *Review queue*, and a payee's
 network in *Graph view*.
 
+### 6. Demo checklist (before the presentation)
+1. `docker compose up -d` (optional: real MongoDB and Redis; without it the in-memory versions are used).
+2. Start the backend with 4 workers, as measured in the load test:
+   `..\venv312\Scripts\python.exe -m uvicorn main:app --port 8000 --workers 4` (from `backend/`). With a real Redis,
+   start it once with 1 worker until `/api/health` shows the feature store `ready`, then restart with 4 workers, so
+   the history is loaded once and not by every worker at the same time.
+3. Open http://127.0.0.1:8000/api/health: `config` is `config_v3.yaml`, `feature_store` is `ready`, `graph_score`
+   is available and `storage` shows `mongodb` (or `memory` without Docker).
+4. Start the dashboard (`npm run dev` in `frontend/`) and open each page once: Analyze, Live alerts, History, Review
+   queue, Graph view, Trends & models. The browser console should show no errors.
+5. What to show on the Analyze page: one example SMS (SMS check), one replayed transaction (full context with
+   graph evidence; then open its payee in *Graph view*), and the three pre-payment examples. The large payment to
+   a stranger should come back High with a fraud type, three reasons and advice; it then appears in Live alerts.
+6. Android (optional): emulator or phone with the app's server address set to the laptop (for a phone, start the
+   backend with `--host 0.0.0.0` and enter the laptop's Wi-Fi IP; `docs/android_app.md`). Scan the demo QR codes
+   from a screen: `docs/images/demo_qr_mule.png` and `demo_qr_fraud.png` (High), `demo_qr_safe.png` (Low).
+   Then stop the backend once to show "Couldn't verify this payment".
+7. Afterwards: `docker compose down` (the data volume is kept).
+
 ### Options (set in terminal 1 before starting the backend)
 | Want | PowerShell |
 |---|---|
-| Use dataset v3 instead of v2 | `$env:UPI_CONFIG="config_v3.yaml"` |
+| Use dataset v2 instead of v3 (v3 is the default) | `$env:UPI_CONFIG="config.yaml"` |
 | Your own hashing secret for stored ids | `$env:HASH_SALT="any-long-secret"` |
 | Faster start without the feature store (precheck off) | `$env:FEATURE_STORE_PRELOAD="0"` |
 | Turn off GraphSAGE edge importance | `$env:GRAPH_IMPORTANCE="0"` |

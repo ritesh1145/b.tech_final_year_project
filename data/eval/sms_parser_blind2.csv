@@ -1,0 +1,31 @@
+id,style,sms_text,amount,vpa,txn_type,link_or_phone,urgent
+N01,bank,"Yes Bank: INR 3,480.00 debited from A/c XXXX6612 on 09-Dec-26. Info: UPI/P2M/634900112255/medplus.pharmacy@yesbank. Call 18001200 if not you.",3480,medplus.pharmacy@yesbank,debit,0,0
+N02,bank,"IDFC FIRST Bank: Your A/c XXXX0457 is credited with Rs 7,200.00 on 08/12/2026 by UPI from anjali.rao@okicici. Bal: Rs 19,882.40",7200,anjali.rao@okicici,credit,0,0
+N03,bank,"Txn of Rs.1,149 done on AU Bank Debit Card XX2093 at RELIANCE TRENDS on 07-12-26. Not you? Call 1800 1200 1500",1149,,debit,0,0
+N04,bank,"Federal Bank: Rs 260.00 sent via UPI to 9845012345@fbl on 06DEC2026. Ref 634077889900. If not you, SMS BLOCK to 9895088888",260,9845012345@fbl,debit,1,0
+N05,wallet,"MobiKwik: Rs.599 paid from wallet to bigbasket@mobikwik. Wallet balance Rs.1,204.50. Txn ID MK7729911",599,bigbasket@mobikwik,debit,0,0
+N06,refund,"₹1,000 added to your Amazon Pay balance as a refund for order 408-1123456-7788. It can be used for your next purchase.",1000,,credit,0,0
+N07,refund,"Refund of Rs 2,349.00 for your Myntra order has been credited to A/c XX3318 via UPI from myntra.refund@icici on 05-12-26. -Union Bank",2349,myntra.refund@icici,credit,0,0
+N08,refund,"Rs 1,200.00 debited on 04-Dec-26 for failed UPI txn to cab.ola@axisbank has been reversed to your A/c XX5590. -IndusInd Bank",1200,cab.ola@axisbank,credit,0,0
+N09,refund,Your refund of INR 499 for cancelled Rapido ride is being processed and will reach your UPI ID in 5-7 working days.,499,,unknown,0,0
+N10,mandate,Bandhan Bank: AutoPay request from spotify.in@hdfcbank for max Rs 119.00 monthly. Approve in your UPI app to activate. Ignore if not initiated.,119,spotify.in@hdfcbank,request,0,0
+N11,mandate,"UPI AutoPay set up successfully for Zee5 (zee5@axisbank), Rs 99 every month from 10-Dec-26. Manage in Paytm > AutoPay.",99,zee5@axisbank,unknown,0,0
+N12,mandate,"Pre-debit notification: Rs 1,499.00 will be debited via UPI AutoPay on 12-12-26 towards cult.fit@icici. To cancel, open your UPI app. -RBL Bank",1499,cult.fit@icici,unknown,0,0
+N13,mandate,"Rs 2,950.00 debited from A/c XX8821 via UPI AutoPay (mandate ID MND7781230) to sip.groww@yesbank on 05-12-26. -Kotak",2950,sip.groww@yesbank,debit,0,0
+N14,mandate,Your UPI AutoPay mandate for Disney+ Hotstar (hotstar@icici) of Rs 299 has been revoked successfully. No further debits.,299,hotstar@icici,unknown,0,0
+N15,scam,"Your electricity subsidy of Rs 2,500 is ready. Approve the AutoPay request from subsidy.govt@ybl within 6 hours to receive it, else it lapses.",2500,subsidy.govt@ybl,request,0,1
+N16,urgency,Your HDFC NetBanking access will expire tonight. Re-verify your PAN to keep using it: hdfc-reverify.co/in,,,alert,1,1
+N17,urgency,LAST REMINDER: Your FASTag will be deactivated by midnight due to pending KYC. Update at fastag-kyc-update.in or call 7303012345,,,alert,1,1
+N18,urgency,"Your credit card limit increase of Rs 75,000 is approved. Accept within 24 hrs by sharing the OTP with our officer at 9354123456",75000,,alert,1,1
+N19,urgency,Sir your gas connection will be cut today evening. Pay pending Rs 812 immediately to indane.bill@ybl to continue.,812,indane.bill@ybl,alert,0,1
+N20,hindi,"आपके खाते XX7720 में ₹3,000 जमा किए गए, भेजने वाले: sunil.yadav@oksbi. UPI संदर्भ 623411009988 -बैंक ऑफ़ बड़ौदा",3000,sunil.yadav@oksbi,credit,0,0
+N21,hindi,"प्रिय ग्राहक, आपका बैंक खाता आज रात बंद कर दिया जाएगा। तुरंत अपना केवाईसी अपडेट करें: bit.ly/kyc-hindi या 7065123456 पर कॉल करें।",,,alert,1,1
+N22,hindi,UPI ऑटोपे: jiohotstar@axl के लिए ₹149 हर महीने कटेंगे। स्वीकार करने के लिए अपने UPI ऐप में अनुमति दें।,149,jiohotstar@axl,request,0,0
+N23,hindi,"₹5,600 का UPI भुगतान flipkart@axisbank को असफल रहा। राशि आपके खाते से नहीं कटी है।",5600,flipkart@axisbank,unknown,0,0
+N24,hinglish,"Aapka Rs 1,890 ka refund pending hai. Refund paane ke liye refund.helpline@paytm ka request accept karke PIN daalein.",1890,refund.helpline@paytm,request,0,0
+N25,hinglish,"Rs 420 aapke IDBI khate XX1290 se debit hue, paid to dosa.corner@okaxis. Aapne nahi kiya? 1800 209 4324 par call karein.",420,dosa.corner@okaxis,debit,0,0
+N26,hinglish,Aapka bijli connection 2 ghante me kat jayega. Turant bill update karne ke liye 9608123456 par WhatsApp karein.,,,alert,1,1
+N27,wallet,Freecharge: Cashback of Rs 25 credited to your wallet for your electricity bill payment. Valid till 31-Dec-26.,25,,credit,0,0
+N28,wallet,"Fi: You spent ₹1,075.20 at uber.india@axisbank using UPI from your Federal Bank account. Txn ID FI8823011",1075.2,uber.india@axisbank,debit,0,0
+N29,scam,"Work from home job: earn Rs 3,000 daily by liking videos. Pay Rs 200 joining fee to taskjob.hr@ybl and WhatsApp 9123498765",3000,taskjob.hr@ybl,alert,1,0
+N30,bank,"Union Bank: A/c *4412 Credited INR 640.00 dt 03-12-2026 by UPI ref 633812340987 from swati.n@ybl. Avl Bal INR 8,112.00. Not you? Call 1800 22 2244",640,swati.n@ybl,credit,0,0

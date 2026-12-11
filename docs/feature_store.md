@@ -38,7 +38,8 @@ Parity test (every transaction replayed in time order, features read before each
 **0 mismatches** - v2: 210,000 values (14 features x 15,000 rows), v3: 450,000 values (15 x 30,000).
 See `docs/results_feature_parity.md` and `docs/v3/results_feature_parity.md`.
 Read 0.5 ms median / 1.1 ms p95, write 0.7 / 1.4 ms (in-memory store; a real Redis adds one network round trip
-per pipeline). Not yet measured on a real Redis server (Docker was not running).
+per pipeline). On a real Redis 7.4 server (Docker on the same laptop, 11 Dec 2026, v3): again 0 mismatches of
+450,000; read 0.74 ms median / 1.10 ms p95, write 0.78 / 1.14 ms (`docs/v3/results_feature_parity_real.md`).
 
 ## Used by
 `POST /api/precheck` reads these features for every pre-payment check and records the attempt; see `docs/precheck.md`

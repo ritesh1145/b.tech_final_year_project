@@ -1,6 +1,8 @@
 package com.payshield.app
 
 import android.app.Notification
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -11,6 +13,9 @@ import android.service.notification.StatusBarNotification
  */
 class CollectListener : NotificationListenerService() {
     private val recent = HashMap<String, Long>()
+    private val debuggable get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    private companion object { const val TAG = "PayShield" }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
@@ -20,6 +25,8 @@ class CollectListener : NotificationListenerService() {
             ex.getCharSequence(Notification.EXTRA_TEXT),
             ex.getCharSequence(Notification.EXTRA_BIG_TEXT),
         ).joinToString(" ")
+        // Debug builds only: the wording each UPI app uses, to tune TextScan on a real phone (adb logcat -s PayShield)
+        if (debuggable && TextScan.looksFinancial(text)) Log.d(TAG, "${sbn.packageName}: $text")
         if (!TextScan.isCollectRequest(text)) return
         val vpa = TextScan.vpa(text) ?: return
         val amount = TextScan.amount(text) ?: return
@@ -30,10 +37,12 @@ class CollectListener : NotificationListenerService() {
             recent[key] = now
         }
         val c = applicationContext
+        val app = UpiApps.nameOf(sbn.packageName) ?: UpiApps.forCheck(c)   // the UPI app that showed the request
         Thread {
             val o = Api(Prefs.server(c)).precheck(
-                Prefs.userId(c), vpa, null, amount, "collect", null, Prefs.deviceId(c), text, timeoutMs = 5000,
+                Prefs.userId(c), vpa, null, amount, "collect", app, Prefs.deviceId(c), text, timeoutMs = 5000,
             )
+            if (debuggable) Log.d(TAG, "collect check $vpa $amount app=$app -> $o".take(300))
             if (o is Outcome.Ok && o.risk.alert) {
                 Notifier.alert(c, c.getString(R.string.notif_collect, o.risk.severity), o.risk, "collect")
             }

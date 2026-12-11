@@ -80,7 +80,10 @@ def describe(name: str, f: dict) -> str:
     if name == "b_hours_since_last":
         if v >= 9999:
             return "First payment from this account"
-        return f"{_num(v)} hours since your last payment" if v >= 1 else f"{v * 60:.0f} minutes since your last payment"
+        if v >= 1:
+            return f"{_num(v)} {'hour' if _num(v) == '1' else 'hours'} since your last payment"
+        m = f"{v * 60:.0f}"
+        return f"{m} {'minute' if m == '1' else 'minutes'} since your last payment"
     if name == "b_hour_deviation":
         return f"Unusual time for you ({_num(v)} h from your usual hour)" if v >= 3 else "Your usual time of day"
     pl = lambda one, many: one if n == 1 else many  # noqa: E731  (1 payment / 2 payments)

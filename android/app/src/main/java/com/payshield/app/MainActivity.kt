@@ -6,8 +6,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -73,8 +75,14 @@ class MainActivity : AppCompatActivity() {
         user.setText(Prefs.userId(this))
         device.setText(Prefs.deviceId(this))
         hindi.isChecked = Prefs.hindi(this)
+        // UPI app sent with each check (model feature a_app_*); "automatic" = last app used / only one installed / GPay
+        val appChoice = findViewById<Spinner>(R.id.upiApp)
+        val appOptions = listOf(getString(R.string.upi_app_auto)) + UpiApps.NAMES
+        appChoice.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, appOptions)
+        appChoice.setSelection(Prefs.upiApp(this)?.let { UpiApps.NAMES.indexOf(it) + 1 } ?: 0)
         findViewById<Button>(R.id.btnSave).setOnClickListener {
-            Prefs.save(this, server.text.toString(), user.text.toString(), device.text.toString(), hindi.isChecked)
+            val app = appChoice.selectedItemPosition.takeIf { it > 0 }?.let { UpiApps.NAMES[it - 1] }
+            Prefs.save(this, server.text.toString(), user.text.toString(), device.text.toString(), hindi.isChecked, app)
             Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
             refreshStatus()
         }

@@ -45,3 +45,42 @@ Real MongoDB / Redis: not run - Docker is not installed on this laptop, so the c
   freed the CPU the checks were waiting for.
 - Real MongoDB and Redis were not available (no Docker); a real server adds one network round trip per feature
   read, feature write and storage write.
+
+## Real MongoDB and Redis (11 Dec 2026)
+
+Run by Ritesh on the same laptop (Intel64 Family 6 Model 140, 4 logical CPUs, Windows 11, Python 3.12.10), config
+`config_v3.yaml`. Servers from `docker compose up -d` (Docker Desktop 4.70, engine 29.4): MongoDB 7.0.50
+(`mongo:7`) and Redis 7.4.12 (`redis:7`), both on the laptop. Backend: `STORAGE=mongo`, database `upi_fraud_load`,
+`REDIS_URL=redis://localhost:6379/3`; `/api/health` showed `storage.backend: mongodb` and feature store
+`redis (redis://localhost:6379/3)`, `ready`, 30,000 rows. Locust 2.48.0 run directly, as above:
+`locust -f ml/evaluation/locustfile.py --host http://127.0.0.1:8000 --headless -u <users> -r 10 -t 3m --csv ...`
+(not through `load_test.py`, which forces `STORAGE=memory`).
+
+Before each level Redis db 3 was emptied and the Mongo database dropped, so every level starts like the in-memory
+runs (fresh store). Because all workers share one real Redis, the history was loaded once by a single worker
+(66-72 s to `ready`) and the server was then restarted with 4 workers; otherwise every worker would load the same
+history into the shared store at the same time and count each payment four times.
+
+| workers | users | requests | req/s | errors | p50 | p95 | p99 | max | precheck p95 | sms p95 | fail-open (> 1.5 s or error) | precheck fused | p95 < 200 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 50 | 5,796 | 32.4 | 0 | 28 | 69 | 110 | 194 | 71 | 61 | 0.0% | 4,629 / 4,629 | yes |
+| 4 | 50 | 5,815 | 32.4 | 0 | 19 | 28 | 39 | 180 | 28 | 27 | 0.0% | 4,666 / 4,666 | yes |
+| 4 | 100 | 11,470 | 64.0 | 0 | 25 | 43 | 57 | 210 | 44 | 39 | 0.0% | 9,144 / 9,144 | yes |
+
+1 worker / 100 users was not run on the real servers.
+
+**Compared with the in-memory runs above (same day, same laptop, same workload):**
+
+| setting | in memory (fakeredis + mongomock) p95 | real Redis + MongoDB p95 |
+|---|---|---|
+| 1 worker, 50 users | 190 ms | **69 ms** |
+| 4 workers, 50 users | 33 ms | **28 ms** |
+| 4 workers, 100 users | 71 ms, 0% fail-open | **43 ms, 0% fail-open** |
+
+The real servers are faster, not slower, although each check now makes network round trips. The in-memory
+substitutes run inside the Python worker and take its CPU (and its GIL) for every feature read and write and every
+stored document; Redis and MongoDB do that work in their own processes. The extra round trips are small on
+localhost: one feature read through a real Redis pipeline takes 1.1 ms at p95
+(`docs/v3/results_feature_parity_real.md`). The end-to-end check over all 4,496 v3 test payments also passes on the
+real servers, with a server-side p95 of 22.8 ms against 32.8 ms in memory (`docs/v3/results_precheck_check_real.md`).
+Servers on another machine would add the network latency between the machines.

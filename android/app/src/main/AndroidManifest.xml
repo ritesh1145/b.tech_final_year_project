@@ -6,7 +6,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Android 11+: lets the app see which UPI apps are installed, to forward a payment after the check -->
+    <!-- Android 11+ only shows apps declared here. UPI apps register upi://pay (scheme AND host), so both are
+         needed; scheme alone matched no UPI app and "Pay anyway" found nothing to forward to. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="upi" android:host="pay" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />

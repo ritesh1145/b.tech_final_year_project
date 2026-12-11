@@ -122,6 +122,12 @@
                     android:id="@+id/hindi"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="4dp" android:text="@string/hindi" />
+                <TextView
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="@string/upi_app_label" android:textSize="12sp" />
+                <Spinner
+                    android:id="@+id/upiApp"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
                 <Button
                     android:id="@+id/btnSave"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"

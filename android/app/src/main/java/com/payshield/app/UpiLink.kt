@@ -4,6 +4,23 @@ import android.net.Uri
 
 /** A UPI payment link or QR code: upi://pay?pa=payee@bank&pn=Name&am=500&tn=note (NPCI deep-link format). */
 data class UpiLink(val payee: String, val name: String?, val amount: Double?, val note: String?, val uri: Uri) {
+
+    /**
+     * The same link with the amount the user typed (a QR code or link without `am`). Every other field is kept
+     * (pa, pn, tn, cu and merchant fields such as mc / tr), so the UPI app gets exactly the payment that was checked.
+     * Uri.Builder URL-encodes the values again.
+     */
+    fun withAmount(a: Double): UpiLink {
+        val b = uri.buildUpon().clearQuery()
+        for (key in uri.queryParameterNames) {
+            if (key == "am") continue
+            for (v in uri.getQueryParameters(key)) b.appendQueryParameter(key, v)
+        }
+        b.appendQueryParameter("am", "%.2f".format(java.util.Locale.US, a))
+        if (uri.getQueryParameter("cu") == null) b.appendQueryParameter("cu", "INR")
+        return from(b.build())!!
+    }
+
     companion object {
         fun parse(text: String?): UpiLink? = text?.trim()?.let { runCatching { from(Uri.parse(it)) }.getOrNull() }
 

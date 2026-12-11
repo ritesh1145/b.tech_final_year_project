@@ -39,11 +39,11 @@ optimistic; the step-by-step gains are the claim.
 | 0. Setup | Done | repo, requirements (incl. torch, pyyaml, redis), `docker-compose.yml`, **`config.yaml` / `config_v3.yaml`**, `ml/run_all.py` (whole pipeline in one command) | - |
 | 1. Synthetic dataset | **Done (v3)** | v2: 15k txns / 90 days; **v3: 30k txns, 1,000 users, 180 days, 2% label noise, all 9 fraud types**; passes the "too easy" test; **v3 is the demo and paper dataset (backend default)**; extra test set `data/eval/seed_2500.csv` | - |
 | 2. Baselines | **Done** | 4 models, time split, **5 seeds (42-46)**, on v2 and v3; parser accuracy; **XGBoost settings tuned on the validation days** (`ml/tune_xgb.py`, `docs/v3/results_tuning.md`) | - |
-| 3. Features + Redis | **Done** | 36 leakage-free features; **live Redis feature store, parity test 0 mismatches (v2 and v3)** | test on a real Redis server (only fakeredis so far) |
+| 3. Features + Redis | **Done** | 36 (v2) / 37 (v3) leakage-free features; **live Redis feature store, parity test 0 mismatches (v2 and v3)**; **11 Dec 2026: same result on a real Redis 7.4 server (0 of 450,000 values, read p95 1.1 ms; `docs/v3/results_feature_parity_real.md`)** | - |
 | 4. XGBoost + SHAP + API | **Done** | text-only, full-context and **pre-payment (`/api/precheck`)** modes; SHAP stability | - |
 | 5. Fraud types + advice | Done | rules -> classifier -> SHAP fallback for C1-C9; playbook EN/HI; Experiment I on v2 and v3 | - |
-| 6. Storage + feedback | Built | MongoDB storage, feedback, payee reports, reputation, hashing, 7-day SMS TTL; in-memory fallback | **never run against a real MongoDB** |
-| 7. Dashboard + Android | **Built** | 6 dashboard pages + pre-payment check form; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open | tested on the emulator only; real-phone test pending |
+| 6. Storage + feedback | **Done** | MongoDB storage, feedback, payee reports, reputation, hashing, 7-day SMS TTL; in-memory fallback; **run against a real MongoDB 7.0 and Redis 7.4 (11 Dec 2026): TTL index present, delete-my-data works, load test p95 43 ms at 4 workers / 100 users** | - |
+| 7. Dashboard + Android | **Built** | 6 dashboard pages + pre-payment check form; **Android app in Kotlin** (`android/`, `docs/android_app.md`): links, QR, collect requests, SMS, fail-open; **11 Dec 2026: one overall 1.5 s deadline, typed amount forwarded to the UPI app, UPI app name sent with each check; 13 of 13 emulator tests pass** | background SMS and collect-request warnings on a real phone (the foreground checks pass on an OPPO A78, Android 15, 11 Dec 2026) |
 | 8. GraphSAGE + fusion | Done | GraphSAGE, fusion, indexed evidence (~30x faster), **live GraphSAGE score fused into `/api/precheck` and `/api/analyze-txn`** (v3 precheck PR-AUC 0.709 -> 0.722, end-to-end check PASS, `docs/v3/results_live_graph.md`), edge importance on request, test-period graph cache for replays, Experiments E and F, explanation quality | - |
 | 9. Retraining loop | Done | `ml/retrain.py` (feedback labels, rolling window, shadow model, promote only if the validation gain > 1 std and alerts within budget, rollback), drift (`ml/drift.py`, `GET /api/drift`), Experiment H on a 13-week v3 stream (`docs/v3/results_retrain.md`) | a stream with injected drift (the generator is stationary, so retraining showed no gain) |
 | 10. Experiments + paper | Partly | A, B, C, D, F, G, I, robustness, evaluation checks, SHAP stability, parser accuracy, v2-vs-v3 re-runs, **final 5-seed re-run of all experiments**, **seed_2500 extra test set**, **Experiment G re-run and Locust load test (10 Dec)** | E, H, the paper; real MongoDB / Redis runs |
@@ -99,7 +99,16 @@ Live: `ml/features/live_features.py` keeps the B and C features as running state
 
 ### 4.3 Main results (test period, mean of 5 seeds, tuned XGBoost; re-run by Ritesh, 10 Dec 2026)
 Sources: `docs/results.md`, `docs/results_fusion.md`, `docs/results_precheck.md` (v2) and the same files in
-`docs/v3/`. The earlier 3-seed, untuned numbers (in the INDIACom draft) were slightly lower on v3.
+`docs/v3/`. These are the numbers for the paper and the README (agreed set, 11 Dec 2026). The earlier 3-seed,
+untuned numbers (INDIACom draft, `docs/results_v3.md`) were slightly lower on v3 and are no longer quoted.
+
+Two kinds of number appear in the docs; always say which one is meant:
+- **Model comparison** (table below): each model trained and evaluated offline, mean of 5 seeds.
+- **Live system**: what `POST /api/precheck` runs, the precheck XGBoost fused with the live GraphSAGE score and
+  calibrated (`results_live_graph.md`): PR-AUC **0.971 (v2) / 0.722 (v3)**, mean of 5 seeds; the deployed v3
+  model (seed 42) goes 0.706 -> 0.722. The "XGBoost alone" row there (0.970 / 0.709) is the same model as the
+  precheck row below (0.973 / 0.713); only the calibration precision differs (float64 in `fusion_live.py`, float32
+  in `train_precheck_model.py`).
 
 | Model | v2 PR-AUC | v3 PR-AUC | v3 F1 |
 |---|---|---|---|
@@ -112,6 +121,7 @@ Sources: `docs/results.md`, `docs/results_fusion.md`, `docs/results_precheck.md`
 | GraphSAGE (graph + amount/time) | 0.873 | 0.688 | 0.690 |
 | XGBoost A+B+C + GraphSAGE fusion | 0.993 (w = 1.00) | **0.763** (w = 0.80) | **0.777** |
 | **Precheck model (before the SMS exists)** | **0.973** | **0.713** | 0.712 (at High) |
+| Live system: precheck + live GraphSAGE fusion (`results_live_graph.md`) | 0.971 | 0.722 | - |
 
 - **Main claim (ablation):** history adds +0.047 (v2) / +0.066 (v3) PR-AUC over SMS-only, graph features another
   +0.018 / +0.051. On v3 GraphSAGE fusion adds +0.010 on top of the hand-made graph features (on v2 validation picks
@@ -153,9 +163,9 @@ Numbers from v3 (`config_v3.yaml`), 10-11 Dec 2026, Pareekshit's laptop (4 CPUs,
 ### 4.6 Live feature store and pre-payment check (Ritesh)
 | Piece | File | Result |
 |---|---|---|
-| Live feature store | `ml/features/live_features.py`, `backend/services/features.py` | parity 0 mismatches of 210,000 (v2) / 450,000 (v3) values; read 0.5 ms, write 0.7 ms (fakeredis) |
+| Live feature store | `ml/features/live_features.py`, `backend/services/features.py` | parity 0 mismatches of 210,000 (v2) / 450,000 (v3) values; read 0.5 ms, write 0.7 ms (fakeredis); **real Redis 7.4 (Docker, 11 Dec 2026): 0 of 450,000, read p95 1.10 ms, write p95 1.14 ms** (`docs/v3/results_feature_parity_real.md`) |
 | Precheck model | `ml/train_precheck_model.py`, `ml/models/xgb_precheck.joblib` | 26 features (31 on v3), isotonic calibration, Medium/High thresholds from validation by `ml/risk.py` (config `risk:`): High = precision 0.8; Medium = recall 0.9 **capped by a 10% alert budget** (v3: 10.7% of test payments Medium+, recall 0.720; without the cap 76%) |
-| `POST /api/precheck` | `backend/services/precheck_service.py` | end-to-end over every test payment: 0 feature mismatches, identical scores, server p95 7 ms (v2) / 12 ms (v3) |
+| `POST /api/precheck` | `backend/services/precheck_service.py` | end-to-end over every test payment: 0 feature mismatches, identical scores, all 4,496 v3 checks fused; server p95 24.9 ms (v2) / 32.8 ms (v3) in memory; **real MongoDB 7.0 + Redis 7.4 (11 Dec 2026): PASS, 0 of 139,376 mismatches, p95 22.8 ms** (`docs/v3/results_precheck_check_real.md`) |
 
 At startup the API loads the dataset history into the feature store in the background (~10 s); until then
 precheck answers 503. Docs: `docs/feature_store.md`, `docs/precheck.md`, `docs/results_precheck*.md`.
@@ -179,6 +189,20 @@ Kotlin app in `android/` (package `com.payshield.app`, Android 7.0+): checks `up
 before the PIN, warns about collect-request notifications and bank/UPI SMS, shows level, fraud type, three reasons
 and advice (English / Hindi), sends cancelled / paid anyway / reported back, and **fails open** after 1.5 s.
 Build, demo and emulator results: `docs/android_app.md`.
+
+11 Dec 2026 (Ritesh): three bugs fixed and re-tested on the emulator (Pixel 7a, API 36), 13 of 13 tests pass:
+- **Deadline:** 1.5 s is now one overall limit (`Api.withDeadline`); before, a slow server that trickled bytes kept
+  the check screen waiting over 10 s. Now "Couldn't verify" shows about 2.1 s after the launch command.
+- **Amount:** an amount typed for a QR code without one is now put into the link given to the UPI app; all other
+  parameters (`pa`, `pn`, `tn`, `cu`, ...) are kept.
+- **UPI app:** each check sends the app the user pays with (setting, else the last app used, else the only one
+  installed, else GPay), so the model's `a_app_*` features are filled; a collect request uses the app that showed it.
+- Found while testing: on Android 11+ "Pay anyway" found no UPI app (`<queries>` lacked `host="pay"`); fixed.
+- **Real phone (OPPO A78 CPH2565, Android 15, 11 Dec 2026, `docs/android_app.md`):** payment link High C8, Don't pay,
+  Report, Hindi advice, SMS check in the app (High C3), fail-open with the server stopped, QR scan asks for a missing
+  amount, and "Pay anyway" into GPay with payee, typed amount and note all pass. **Not done:** demo QR scans,
+  background SMS and collect-request warnings (permissions not granted, no second phone), PhonePe / Paytm (their own
+  login / app lock). So the app is tested on a real phone for the foreground checks only.
 
 ### 4.7 Explainability, parser and latency (Aditi)
 | Work | Script | Result |
@@ -243,12 +267,19 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
    back to XGBoost alone if the graph score is late or missing (`/api/health` -> `graph_score`). End-to-end check:
    4,496 of 4,496 v3 test prechecks fused, scores identical to the offline pipeline, p95 32.8 ms
    (`docs/v3/results_precheck_check.md`).
-2. **MongoDB and Redis never tested on real servers** (in-memory mongomock / fakeredis only; Docker not installed on Aditi's laptop).
+2. ~~MongoDB and Redis never tested on real servers~~ **Fixed 11 Dec 2026 (Ritesh):** with `docker compose up -d`
+   (MongoDB 7.0.50, Redis 7.4.12) feature parity is 0 of 450,000, the end-to-end precheck check passes (p95 22.8 ms),
+   and Locust gives p95 69 / 28 / 43 ms for 1 worker-50 users / 4-50 / 4-100, 0 errors, 0% fail-open - faster than
+   in memory (`docs/results_load.md`, last section). The raw-SMS collection has its 7-day TTL index
+   (`created_at`, 604,800 s) and "delete my data" removes the user's records from MongoDB. With a shared Redis, load
+   the history with one worker first, then start more workers (README, demo checklist).
 3. **Precheck Medium band on v3 (fixed).** The guide rule alone (Medium = recall >= 0.9) flagged ~76% of v3 test
    payments; a 10% alert budget (`ml/risk.py`, config `risk.alert_budget`) now caps it: 10.7% Medium+, recall 0.720.
    The cost is lower recall at Medium; both versions are reported in `docs/v3/results_precheck.md`.
 4. **Demo dates:** the data ends 29 Jun 2026 (v2) / 27 Sep 2026 (v3); a check made "now" sees a long gap since the
-   user's last payment. Use `timestamp` in `/api/precheck` to replay inside the data period.
+   user's last payment. Use `timestamp` in `/api/precheck` to replay inside the data period. The Android app and
+   the Locust test always send "now" (no timestamp), as a real phone would; for the demo this mainly makes
+   `b_hours_since_last` large. Each such check is also recorded in the live store (known issue 11).
 5. **Edge importance needs torch (fixed on Aditi's laptop).** torch 2.15 (CPU) and torch_geometric 2.8.1 are in
    `requirements.txt` and installed in `venv312`; `/api/health` reports `graph_importance: true` (10 Dec 2026).
    On a laptop without torch the API still runs and only the edge importance is missing.
@@ -263,11 +294,17 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
    tonight", "disconnected today", "in 24 hrs"), mandate / AutoPay notices read as requests, and no fully blind
    set for v3 (a new one written by Ritesh or Pareekshit would give an honest number). Parser `txn_type` decides
    pre/post-payment advice.
-8. **Text model is amount-sensitive** (+-5% amount changes its band on 10.8% of flagged checks); v3 text-only
-   PR-AUC is 0.629.
+8. **Text model is amount-sensitive** (+-5% amount changes its band on 10.8% of flagged checks); v3 SMS-only (A)
+   PR-AUC is 0.636 (5 seeds; the old 3-seed number was 0.629).
 9. **Payee reputation** is shown as a warning but is not a model feature yet.
 10. **shap 0.52 pitfall:** `TreeExplainer.expected_value` is 0 until `shap_values()` is called once. The API is
     correct; new code must read it after the call.
+11. **Open (Ritesh, found 11 Dec 2026):** (a) "delete my data" removes the user's MongoDB records but not the
+    user's live feature history in Redis (`feat:user:<hash>`, `:ts`, `:payees`; ids are hashed, payee sets also keep
+    the hash). (b) `POST /api/precheck` writes the payment into the feature store at check time, even if the user
+    then cancels, so a repeated check a minute later sees one more payment (an emulator re-check turned High C6).
+    Both need a change in `backend/services/features.py` / `precheck_service.py`; neither affects the reported model
+    scores, which come from the offline evaluation.
 
 ---
 
@@ -281,4 +318,13 @@ config.yaml         v2 paths, split, seeds        config_v3.yaml  the same for v
 | 20-24 | paper (system, latency, explainability) | paper (data, models, results), merges all sections | paper (graph, GNN) |
 
 **Decisions taken:** v3 is the demo and paper dataset (backend default); the Android app is native Kotlin.
-**Still open:** whether the paper reports the 5-seed tuned numbers (section 4.3) or the earlier 3-seed ones.
+**Proposed (11 Dec 2026, Ritesh; team to agree):** the paper and README report the 5-seed tuned numbers of section
+4.3 for the model comparison and the fused live model (0.722) for the live system, each labelled.
+
+**Next (from 11 Dec 2026).** Aditi's and Pareekshit's parts of the table above are done. Still open:
+
+| Who | What |
+|---|---|
+| Aditi | evaluate the parser on the new blind set `data/eval/sms_parser_blind2.csv` (30 SMS: other banks and wallets, UPI AutoPay / mandates, refunds, new urgency wording, Devanagari Hindi and Hinglish, scams; written without looking at the parser); check the Hindi advice wording |
+| Ritesh | finish the real-phone rows still open (demo QR codes, background SMS, a real collect request and its notification wording, PhonePe / Paytm; `docs/android_app.md`); team agreement on the numbers; final paper merge (`docs/paper/paper_draft.md`) |
+| Pareekshit | review the graph parts of `docs/paper/paper_draft.md` |

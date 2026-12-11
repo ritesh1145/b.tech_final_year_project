@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  *  - a pasted SMS on the home screen                               -> /api/analyze-sms
  *  - a background warning notification (SMS or collect request)    -> shows the stored answer
  * For payments it calls /api/precheck, shows level, reasons, fraud type and advice, then forwards the payment to
- * a UPI app only if the user continues. It fails open: no answer within ~1 s -> "couldn't verify, be careful".
+ * a UPI app only if the user continues. It fails open: no answer within 1.5 s -> "couldn't verify, be careful".
  */
 class PayCheckActivity : AppCompatActivity() {
 
@@ -125,7 +125,7 @@ class PayCheckActivity : AppCompatActivity() {
             .setPositiveButton(R.string.check) { _, _ ->
                 val a = input.text.toString().toDoubleOrNull()
                 if (a == null || a <= 0) finish() else {
-                    link = UpiLink.build(l.payee, a, l.name)
+                    link = l.withAmount(a)          // forwarded later with this amount and all original fields
                     runPrecheck(link!!, a)
                 }
             }
@@ -140,8 +140,9 @@ class PayCheckActivity : AppCompatActivity() {
         sub.text = getString(R.string.pay_sub, l.payee, money(amount), getString(channelLabel(channel)))
         val user = Prefs.userId(this)
         val device = Prefs.deviceId(this)
+        val app = UpiApps.forCheck(this)
         io.execute {
-            val o = api.precheck(user, l.payee, l.name, amount, channel, null, device, l.note)
+            val o = api.precheck(user, l.payee, l.name, amount, channel, app, device, l.note)
             runOnUiThread { if (!isFinishing) render(o, payment = true) }
         }
     }
@@ -167,6 +168,7 @@ class PayCheckActivity : AppCompatActivity() {
 
     /** Explicit package, so the link does not come back to this app (guide 7.2 a). */
     private fun forward(view: Intent, pkg: String) {
+        UpiApps.nameOf(pkg)?.let { Prefs.setLastApp(this, it) }   // sent as `app` with the next check
         startActivity(Intent(view).setPackage(pkg))
         finish()
     }

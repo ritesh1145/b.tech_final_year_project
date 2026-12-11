@@ -5,6 +5,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** The result of one check, as returned by the backend (AnalyzeResponse in backend/schemas.py). */
 data class Risk(
@@ -65,7 +68,7 @@ class Api(private val base: String) {
     fun precheck(
         userId: String, payee: String, payeeName: String?, amount: Double, channel: String,
         app: String?, deviceId: String?, text: String? = null, timeoutMs: Int = Prefs.CHECK_TIMEOUT_MS,
-    ): Outcome = call {
+    ): Outcome = withDeadline(timeoutMs) {
         val body = JSONObject()
             .put("user_id", userId).put("payee_vpa", payee).put("amount", amount).put("channel", channel)
         payeeName?.let { body.put("payee_name", it) }
@@ -73,6 +76,27 @@ class Api(private val base: String) {
         deviceId?.let { body.put("device_id", it) }
         text?.let { body.put("text", it) }
         Risk.parse(post("/api/precheck", body, timeoutMs))
+    }
+
+    /**
+     * One overall deadline for the whole check (connect + send + wait + read), not one per socket step:
+     * connectTimeout and readTimeout alone could add up to twice the limit. A late answer is dropped.
+     */
+    private fun withDeadline(timeoutMs: Int, block: () -> Risk): Outcome {
+        val f = POOL.submit<Outcome> { call(block) }
+        return try {
+            f.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            f.cancel(true)
+            Outcome.Unverified("The check took too long")
+        } catch (e: Exception) {
+            Outcome.Unverified(e.message ?: "Check failed")
+        }
+    }
+
+    companion object {
+        /** Runs the network calls whose deadline is enforced from the outside. */
+        private val POOL = Executors.newCachedThreadPool()
     }
 
     fun analyzeSms(text: String, sender: String?, userId: String, timeoutMs: Int = 5000): Outcome = call {
