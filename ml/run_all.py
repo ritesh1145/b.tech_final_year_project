@@ -14,6 +14,8 @@ v3 only, not steps (slow or v3-specific), run with UPI_CONFIG=config_v3.yaml:
     python ml/evaluation/importance_parity.py       edge importance on request = old inline output (~35 min)
     python ml/evaluation/replay_fusion.py           fused share of dashboard replays, cache memory (~3 min)
     python ml/graph/paper_figures.py                paper figures
+    python ml/sms/generate_sms_corpus.py            realistic bank / scam SMS corpus (data/eval/sms_corpus.csv)
+    python ml/sms/train_sms_model.py                SMS checker v2 (xgb_sms_v2.joblib, docs/results_sms_v2.md, ~1 min)
 Experiment H (retraining loop) uses its own data stream: UPI_CONFIG=config_v3_stream.yaml python ml/retrain.py --experiment
 The dataset and the feature files are NOT regenerated (they are fixed inputs); see ml/generate_v*.py and
 ml/features/build_features.py for those. Each step's output goes to the console and to <docs>/run_all.log.

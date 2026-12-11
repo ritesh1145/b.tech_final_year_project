@@ -186,7 +186,7 @@ Three observations followed from these results. First, every added source of evi
 
 The following limitations, mostly concerning the data and the test environment, should be kept in mind when reading the results.
 
-1. Synthetic data. The fraud patterns followed published typologies and our assumptions, not real UPI records, and the SMS-only model did not transfer to SMS from another generator, with a PR-AUC of 0.654.
+1. Synthetic data. The fraud patterns followed published typologies and our assumptions, not real UPI records, and the SMS-only model did not transfer to SMS from another generator, with a PR-AUC of 0.654. A later SMS checker trained on message-level labels and a broader set of bank formats flagged 2.9% of safe SMS on that set, against 66.6% before, but it was evaluated only on generated messages.
 2. Relative rather than absolute results. The scores were not production estimates, and the claim concerned the gain from history, graph features and GraphSAGE.
 3. Parser coverage. On a blind set of 30 SMS in new formats, the SMS parser extracted amount, payee and link correctly in every case but all five fields only in half of them.
 4. Partial field test. On a real phone only the foreground checks were tested, while background SMS and collect-request warnings were tested on an emulator.

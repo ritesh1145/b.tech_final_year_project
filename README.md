@@ -58,8 +58,11 @@ goes from 0.706 to 0.722 with the fusion; on v2 validation picks w = 1.0, so the
 - v3 (30k txns, 180 days, 2% label noise, all 9 fraud types) is deliberately harder than v2 (15k txns, 90 days).
 - SMS parser on a blind set of 30 new formats (11 Dec 2026): amount, payee VPA and link 1.00, all five fields 0.50;
   AutoPay mandates, refunds and new urgency wording are the weak spots (`docs/results_parser.md`, section 1c).
-- Limitation: the SMS-only model does not carry over to SMS from another generator (seed_2500 set, v3 PR-AUC 0.654,
-  75.4% of legitimate SMS flagged; `docs/v3/results_seed2500.md`).
+- Limitation found: the first SMS-only model did not carry over to SMS from another generator (seed_2500 set, v3
+  PR-AUC 0.654, 75.4% of legitimate SMS flagged; `docs/v3/results_seed2500.md`), and real bank SMS such as OTPs and
+  large credits were flagged. **Fixed for the app (11 Dec 2026) by the SMS checker v2**, which judges whether the
+  message itself is a scam: safe SMS flagged on seed_2500 66.6% -> 2.9%, on unseen message templates 79.1% -> 6.3%,
+  scams caught 98.8% / 91.2% (message labels, 5 seeds, `docs/results_sms_v2.md`). Still tested on generated SMS only.
 
 ---
 
@@ -222,6 +225,7 @@ Checks and experiments (`ml/evaluation/`, `ml/graph/`):
 | `latency_test.py [--quick]` | Experiment G, p95 < 200 ms | `docs/results_latency.md` |
 | `parser_eval.py` | SMS parser accuracy, incl. the blind set `sms_parser_blind2.csv` | `docs/results_parser.md` |
 | `shap_stability.py` | SHAP explanation stability | `docs/results_shap_stability.md` |
+| `ml/sms/generate_sms_corpus.py`, then `ml/sms/train_sms_model.py` (v3) | SMS checker v2 vs the old text model on 4 test sets | `docs/results_sms_v2.md` |
 | `ml/graph/experiment_f.py` (v3) | edge importance vs true mule rings | `docs/v3/results_gnn.md` |
 
 ---
@@ -253,6 +257,7 @@ config.yaml     dataset paths, time split, seeds (v2); config_v3.yaml for v3
 | Android app and real-phone test | [`docs/android_app.md`](docs/android_app.md) |
 | Latency and load tests | [`docs/results_latency.md`](docs/results_latency.md), [`docs/results_load.md`](docs/results_load.md) |
 | SMS parser accuracy | [`docs/results_parser.md`](docs/results_parser.md) |
+| SMS checker v2 (message-level scam detection, realistic SMS corpus) | [`docs/results_sms_v2.md`](docs/results_sms_v2.md) |
 | Complete project guide (start to end) | [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md) |
 | **Final paper, 6 pages, IEEE two-column (A4)** | [`docs/paper/paper_final.md`](docs/paper/paper_final.md) -> [`paper_final_ieee.docx`](docs/paper/paper_final_ieee.docx), [`.pdf`](docs/paper/paper_final_ieee.pdf); built by `docs/paper/make_ieee_docx.js`, figures by `docs/paper/make_paper_figures.py` (`docs/paper/figures/`) |
 | Longer paper draft (sources of every number in comments, AI-use disclosure) | [`docs/paper/paper_draft.md`](docs/paper/paper_draft.md); 4-page IEEE version [`paper_draft_ieee.pdf`](docs/paper/paper_draft_ieee.pdf) |

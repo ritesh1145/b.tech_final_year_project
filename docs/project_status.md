@@ -184,6 +184,12 @@ never used for training or thresholds) into SMS; `ml/evaluation/seed_eval.py` se
 flags three in four legitimate messages of the other generator; "High-Value Unauthorized Drain" is almost never
 flagged (8.9% Medium+). Keep this in the paper's limitations.
 
+**Fixed for the app, 11 Dec 2026 (Aditi): SMS checker v2** (`ml/sms/`, `docs/results_sms_v2.md`). Message-level
+labels (is the text itself a scam?), 33 new features, a realistic corpus of bank / app / scam SMS and a safe-message
+rule. Mean of 5 seeds: seed_2500 safe SMS flagged 66.6% -> 2.9% and scams caught 90.5% -> 98.8%; corpus templates
+never seen in training 79.1% -> 6.3% flagged, 91.2% caught. Deployed in `/api/analyze-sms` (`xgb-sms-v2`); the
+fraud-type classifier still reads the v1 features. Open: a real labelled SMS set from phones.
+
 ### 4.6b Android app (Ritesh)
 Kotlin app in `android/` (package `com.payshield.app`, Android 7.0+): checks `upi://pay` links and UPI QR codes
 before the PIN, warns about collect-request notifications and bank/UPI SMS, shows level, fraud type, three reasons

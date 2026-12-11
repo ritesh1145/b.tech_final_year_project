@@ -141,6 +141,7 @@ confirm with the guide before submission.
 | 11 Dec | Ritesh | Android fixes and **real-phone test (OPPO A78, Android 15)**, **real MongoDB/Redis runs**, agreed numbers, paper draft (b275068) |
 | 11 Dec | Aditi (for the team) | blind2 parser evaluation, 3 Hindi fixes, references with DOIs, AI-use disclosure, demo rehearsal, **6-page IEEE paper**, this guide |
 | 11 Dec | Aditi | dashboard restyle (muted navy, PayShield brand); **backend serves the built dashboard**, phone layout, **dashboard inside the Android app**; APK built with a portable JDK 17 |
+| 11 Dec | Aditi | **SMS checker v2**: realistic bank / scam SMS corpus, message-level labels, new features, safe-message rule; deployed in `/api/analyze-sms` |
 | 11 Dec | Aditi | **accounts and sign-in** (Argon2id, revocable tokens, roles user / analyst / admin, lockout, delete account), every check linked to its account, **MongoDB 9.0 installed on the laptop as a Windows service**, sign-in, account and users pages, sign-in screen in the app |
 
 **Phases (guide's 10-phase plan):** 0 setup, 1 dataset, 2 baselines, 3 features + Redis, 4 XGBoost + SHAP + API,
@@ -526,6 +527,28 @@ dataset SMS, so model inputs are unchanged.
 The text-only model does not transfer to SMS from another generator. This is a stated limitation and one reason the
 pre-payment model does not use SMS text.
 
+**SMS checker v2 (11 Dec 2026, `ml/sms/`, `docs/results_sms_v2.md`).** The old text model was trained on
+transaction labels, and most v3 fraud SMS are ordinary debit alerts, so it learned "large amount = fraud" and
+"no amount = phishing" (a real OTP message came back High, a Rs 15,000 credit Medium). The new checker asks whether
+the **message itself** is a scam: 33 features (money direction, bank reference, masked account, OTP "do not share",
+suspicious vs official link, personal mobile vs toll-free number, PIN "to receive", "sent by mistake", prize / job /
+loan wording, sender type; message length and raw amount removed), trained on a realistic corpus of
+4,812 bank / app / scam SMS in 19 families (`ml/sms/generate_sms_corpus.py`) plus v3 SMS with message labels, plus a
+safe-message rule. Mean of 5 seeds, message labels:
+
+| Test set | Model | PR-AUC | Scams caught (Medium+) | Safe SMS flagged (Medium+) |
+|---|---|---|---|---|
+| Corpus, templates never seen in training | old | 0.576 | 68.6% | 79.1% |
+| | **v2** | **0.980** | **91.2%** | **6.3%** |
+| seed_2500 (other generator) | old | 0.785 | 90.5% | 66.6% |
+| | **v2** | **0.986** | **98.8%** | **2.9%** |
+| v3 test days | old | 0.869 | 96.3% | 61.8% |
+| | **v2** | **0.962** | **95.0%** | **0.0%** |
+
+Deployed in `/api/analyze-sms` (`model_version` `xgb-sms-v2`). Still weak on unseen templates: credit-card
+statement / postpaid bill reminders (about half flagged) and "accept the request to get money" scams without the
+word PIN (37% caught). All test sets are generated; a set of real, labelled SMS from our phones is the next step.
+
 ### 12.12 Too-easy checks
 v2 scam-word rule F1 0.605 (fails the < 0.5 rule); v3 best rule 0.222 (passes); blacklist precision 0.034. The
 older "0.936 on clean labels" figure came from the 3-seed untuned model; don't quote it.
@@ -621,6 +644,7 @@ ml/features/        build_features.py (offline), live_features.py (Redis)
 ml/graph/           graph_features, train_graphsage, tune_graphsage, evidence, edge_importance,
                     embedding_cache, live_score, experiment_f, explanation_quality, paper_figures, scenario_analysis
 ml/categorize/      taxonomy, rules, categorizer, train_categorizer
+ml/sms/             SMS checker v2: generate_sms_corpus, sms_features (shared with the API), train_sms_model
 ml/evaluation/      evaluate, parser_eval, latency_test, load_test, locustfile, shap_stability,
                     feature_parity, evidence_parity, importance_parity, precheck_check, precision_at_k, seed_eval
 ml/models/          v2 models; ml/models/v3/ for v3
@@ -676,8 +700,9 @@ docker-compose.yml  MongoDB 7.0 + Redis 7.4
 ## 20. Known issues and limitations
 1. **Synthetic data.** Patterns follow published typologies and our assumptions; scores are not production
    estimates. The claim is the relative gain from history, graph features and GraphSAGE.
-2. **Text model does not generalise** (seed_2500: 75.4% of legit SMS flagged) and is amount-sensitive (band changes
-   on 10.88% of flagged checks with ±5% amounts).
+2. **Old text model did not generalise** (seed_2500: 75.4% of legit SMS flagged; amount-sensitive, band changes on
+   10.88% of flagged checks with ±5% amounts). The deployed SMS checker v2 (12.11) fixes this on generated test sets
+   (safe SMS flagged 2.9% on seed_2500), but it is not yet tested on real, labelled SMS.
 3. **Parser** blind score 0.50 for all five fields; misses AutoPay mandates, refunds, card spends, some urgency.
 4. **Real phone** tested only for the foreground checks; background SMS and collect-request warnings only on the emulator.
 5. **No user study** of the explanations; retraining showed no gain on the stationary stream.
@@ -701,6 +726,7 @@ docker-compose.yml  MongoDB 7.0 + Redis 7.4
 | Ritesh | real-phone rows: demo QR scans, background SMS, real collect-request notification, PhonePe / Paytm |
 | Team | confirm authorship and AI disclosure with the guide; submit to INDIACom-2027; native Hindi read of the advice |
 | Aditi / Ritesh | install the sign-in APK on a phone and repeat the foreground checks signed in |
+| Team | collect 50-100 real bank / UPI SMS each (account numbers and names masked), label safe / scam, run them through the SMS checker v2 |
 | Optional | fix the two feature-store issues (20.7); stream with injected drift for Experiment H; third blind parser set; HTTPS and password reset by e-mail |
 
 ---
@@ -751,7 +777,13 @@ checks; 5 wrong passwords lock the e-mail for 15 minutes.
 **Why tokens in MongoDB and not JWT?** A stored session can be revoked at once (sign-out, password change, disabled
 account); a JWT stays valid until it expires.
 
-**Biggest weakness?** Synthetic data and a text model that does not transfer to other SMS styles; we state both.
+**Biggest weakness?** Synthetic data, and the first text model did not transfer to other SMS styles; we state both.
+
+**How did you fix the SMS false alarms?** We changed the question. The old model learned transaction labels, so a
+normal debit alert of a mule payment counted as "fraud SMS" and it learned that big amounts are risky. SMS checker v2
+learns whether the message itself is a scam, from features a person would use (bank reference, "do not share",
+suspicious link, PIN "to receive", "sent by mistake"), trained on many real bank formats. We tested it on message
+templates it never saw: false alarms fell from 79.1% to 6.3%.
 
 **Why was SMOTE not used?** It lowered v3 PR-AUC (0.722 vs 0.753); class weighting is simpler and as good.
 

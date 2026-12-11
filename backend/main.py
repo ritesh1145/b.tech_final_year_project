@@ -133,6 +133,7 @@ def health():
             "categorizer_models": sorted(category_service.MODELS), "categorizer_error": category_service.ERROR or None, "graph_importance": graph_service.HAS_IMPORTANCE, "graph_importance_error": graph_service.IMPORTANCE_ERROR or None,
             "storage": storage.info(), "precheck": precheck_service.info(), "graph_score": graph_service.graph_info(),
             "config": os.environ["UPI_CONFIG"], "auth": auth.info(),
+            "sms_model": (SERVICE.sms or {}).get("version", "xgboost-text-v1") if SERVICE.ready else None,
             "model_version": "xgboost-text+full" if SERVICE.ready else RULE_VERSION}
 
 
@@ -151,13 +152,18 @@ def analyze_sms(req: SMSRequest, u: dict = USER):
     parsed = parse_sms(req.sms_text)
     pred_id = storage.new_pred_id()
     if SERVICE.ready:
-        X = SERVICE.text_features(req.sms_text, parsed)
-        p, factors, base, band, _ = SERVICE.analyze_text(req.sms_text, parsed)
+        X = SERVICE.text_features(req.sms_text, parsed)      # v1 features: still used by the fraud-type classifier
+        if SERVICE.sms is not None:                          # SMS checker v2 (message-level, docs/results_sms_v2.md)
+            p, factors, base, band, _, _safe = SERVICE.analyze_sms_v2(req.sms_text, parsed, req.sender_header)
+            version = SERVICE.sms.get("version", "xgb-sms-v2")
+        else:
+            p, factors, base, band, _ = SERVICE.analyze_text(req.sms_text, parsed)
+            version = "xgboost-text-v1"
         cat = category_service.classify("text", X, req.sms_text, parsed.contains_url_or_phone, req.sender_header,
-                                        factors, band, parsed.txn_type)
+                                        [f for f in factors if f.feature != "safe_pattern"], band, parsed.txn_type)
         result = AnalyzeResponse(id=pred_id, mode="text_only", risk_score=round(p, 3), risk_band=band,
                                  parsed=parsed, top_factors=factors, base_value=base, graph_evidence=None,
-                                 model_version="xgboost-text-v1", payee_reputation=storage.entity_risk(parsed.vpa),
+                                 model_version=version, payee_reputation=storage.entity_risk(parsed.vpa),
                                  **cat)
         features = X.iloc[0].to_dict()
     else:                                                  # fallback so the demo never dies

@@ -2,7 +2,8 @@
 ml_service.py - loads the trained models and explains every prediction with SHAP.
 
 Two modes:
-  text_only    : any pasted SMS -> xgb_text.joblib (10 SMS-content features)
+  text_only    : any pasted SMS -> xgb_sms_v2.joblib (SMS checker v2: is the message itself a scam?, ml/sms/,
+                 docs/results_sms_v2.md); falls back to the old xgb_text.joblib (10 features) if v2 is missing
   full_context : a known transaction -> xgb_abc.joblib (36 features: SMS + user history + graph)
 """
 import math
@@ -20,6 +21,8 @@ from schemas import Factor, ParsedSMS
 ROOT = Path(__file__).resolve().parents[2]            # project root
 sys.path.insert(0, str(ROOT / "ml"))
 from config import path, split_masks  # noqa: E402  (data paths + time split from config.yaml)
+sys.path.insert(0, str(ROOT / "ml" / "sms"))
+import sms_features  # noqa: E402  (SMS checker v2 features, shared with ml/sms/train_sms_model.py)
 
 MODELS = Path(path("out", "models"))
 FEATURES_CSV = Path(path("data", "features"))
@@ -95,12 +98,18 @@ class MLService:
     def __init__(self):
         self.ready = False
         self.error = ""
+        self.sms = None
         try:
             self.text = joblib.load(MODELS / "xgb_text.joblib")
             self.full = joblib.load(MODELS / "xgb_abc.joblib")
             for b in (self.text, self.full):         # one row per request: threads only add overhead (results_latency.md)
                 b["model"].set_params(n_jobs=1)
             self.explainers = {k: self._explainer(b["model"]) for k, b in (("text", self.text), ("full", self.full))}
+            self.sms = None
+            if (MODELS / "xgb_sms_v2.joblib").exists():
+                self.sms = joblib.load(MODELS / "xgb_sms_v2.joblib")
+                self.sms["model"].set_params(n_jobs=1)
+                self.explainers["sms"] = self._explainer(self.sms["model"])
             self.feat = pd.read_csv(FEATURES_CSV, parse_dates=["timestamp"]).set_index("txn_id")
             self.raw = pd.read_csv(RAW_CSV, parse_dates=["timestamp"]).set_index("txn_id")
             self.ready = True
@@ -117,7 +126,7 @@ class MLService:
             return None                              # falls back to XGBoost's built-in TreeSHAP
 
     def _shap(self, key: str, X: pd.DataFrame) -> Tuple[np.ndarray, float]:
-        ex, model = self.explainers[key], (self.text if key == "text" else self.full)["model"]
+        ex, model = self.explainers[key], self._bundle(key)["model"]
         if ex is not None:
             try:
                 v = ex.shap_values(as_array(X))
@@ -130,8 +139,11 @@ class MLService:
         contrib = model.get_booster().predict(__import__("xgboost").DMatrix(X), pred_contribs=True)
         return contrib[0, :-1], float(contrib[0, -1])
 
+    def _bundle(self, key: str) -> dict:
+        return {"text": self.text, "full": self.full, "sms": self.sms}[key]
+
     def _explain(self, key: str, X: pd.DataFrame, top: int = 6):
-        bundle = self.text if key == "text" else self.full
+        bundle = self._bundle(key)
         p = float(bundle["model"].predict_proba(as_array(X))[0, 1])
         sv, base = self._shap(key, X)
         idx = np.argsort(-np.abs(sv))[:top]
@@ -139,7 +151,8 @@ class MLService:
         for i in idx:
             f = X.columns[i]
             val = X.iloc[0, i]
-            factors.append(Factor(feature=f, impact=round(float(sv[i]), 3), description=describe(f, float(val))))
+            text = sms_features.describe(f, float(val)) if key == "sms" else describe(f, float(val))
+            factors.append(Factor(feature=f, impact=round(float(sv[i]), 3), description=text))
         return p, factors, round(base, 3), band(p, bundle["threshold"]), bundle["threshold"]
 
     # ---------- text-only ----------
@@ -160,6 +173,20 @@ class MLService:
 
     def analyze_text(self, text: str, parsed: ParsedSMS):
         return self._explain("text", self.text_features(text, parsed))
+
+    def analyze_sms_v2(self, text: str, parsed: ParsedSMS, sender: Optional[str] = None):
+        """SMS checker v2. Returns (p, factors, base, band, threshold, safe_reason). A standard bank alert or OTP
+        message with no scam signal is capped at Low by sms_features.safe_reason (the reason is shown first)."""
+        f = sms_features.features(text, sender, parsed)
+        X = pd.DataFrame([f])[self.sms["features"]]
+        p, factors, base, b, thr = self._explain("sms", X)
+        reason = sms_features.safe_reason(f)
+        if reason and b != "Low":
+            b = "Low"
+            p = min(p, round(min(0.2, thr / 2) - 0.001, 3))
+        if reason:
+            factors.insert(0, Factor(feature="safe_pattern", impact=0.0, description=reason))
+        return p, factors, base, b, thr, reason
 
     # ---------- full context ----------
     def samples(self, n: int = 24) -> list:
