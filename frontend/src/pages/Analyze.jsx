@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { analyzeSms, analyzeTxn, getSamples, getHistory, precheck } from "../services/api";
 import RiskCard from "../components/RiskCard";
+import { BAND_COLORS, bandOf } from "../constants";
 
 const EXAMPLES = [
   "Rs.450.00 debited from A/c XX1234 to VPA swiggy@icici on 02-04-26. UPI Ref No 123456789012. -HDFC",
@@ -69,10 +70,15 @@ export default function Analyze() {
 
   return (
     <div className="page">
-      <h1>UPI Fraud Detector</h1>
-      <p className="muted">Paste a transaction SMS, replay a real transaction with full user and graph context, or check a payment before paying.</p>
+      <div className="hero">
+        <h1>Check a UPI payment</h1>
+        <p>Paste a transaction SMS, replay a real transaction with full user and graph context, or check a payment
+          before paying. Every result explains why, names the fraud type and says what to do.</p>
+        <div className="pills"><span>XGBoost + GraphSAGE</span><span>SHAP reasons</span><span>Fraud types C1-C9</span><span>English / हिंदी</span></div>
+      </div>
 
-      <h3>1. Paste any SMS (text-only model)</h3>
+      <div className="card step">
+      <div className="step-head"><span className="step-num">1</span><h3>Paste any SMS <span className="muted small">text-only model</span></h3></div>
       <textarea rows={4} value={sms} onChange={(e) => setSms(e.target.value)} placeholder="Paste SMS text here..." />
       <div className="row">
         <button onClick={handleSubmit} disabled={loading}>{loading ? "Analyzing..." : "Analyze SMS"}</button>
@@ -80,8 +86,10 @@ export default function Analyze() {
           <button key={i} className="ghost" onClick={() => setSms(ex)}>Example {i + 1}</button>
         ))}
       </div>
+      </div>
 
-      <h3>2. Replay a transaction (full-context model)</h3>
+      <div className="card step">
+      <div className="step-head"><span className="step-num">2</span><h3>Replay a transaction <span className="muted small">full-context model + graph</span></h3></div>
       <select defaultValue="" disabled={loading || samples.length === 0}
               onChange={(e) => e.target.value && run(() => analyzeTxn(e.target.value))}>
         <option value="">{samples.length ? "Choose a test-period transaction..." : "No samples (backend/model not ready)"}</option>
@@ -91,8 +99,10 @@ export default function Analyze() {
           </option>
         ))}
       </select>
+      </div>
 
-      <h3>3. Check a payment before paying (precheck)</h3>
+      <div className="card step">
+      <div className="step-head"><span className="step-num">3</span><h3>Check a payment before paying <span className="muted small">pre-payment model</span></h3></div>
       <p className="muted small">Live history and network features from the feature store + the payment details. No SMS needed.</p>
       <div className="pc-grid">
         <input placeholder="User id (e.g. U0042)" value={pay.user_id} onChange={setField("user_id")} />
@@ -114,6 +124,7 @@ export default function Analyze() {
           <button key={p.label} className="ghost" onClick={() => setPay({ ...EMPTY_PAYMENT, ...p })}>{p.label}</button>
         ))}
       </div>
+      </div>
 
       {error && <p className="error">{error}</p>}
       {result && <RiskCard result={result} onSaved={refreshHistory} />}
@@ -121,7 +132,7 @@ export default function Analyze() {
       <h3>Recent checks</h3>
       {history.length === 0 && <p className="muted small">Nothing yet.</p>}
       {history.map((h) => (
-        <div key={h.id} className="hist" onClick={() => setResult(h)}>
+        <div key={h.id} className="hist" style={{ "--hist-color": BAND_COLORS[bandOf(h)] }} onClick={() => setResult(h)}>
           <span>#{h.id} {h.sms_text.slice(0, 60)}...</span>
           <b>
             {h.feedback_label && <span className="tag">{h.feedback_label === "fraud" ? "confirmed fraud" : "marked safe"}</span>}

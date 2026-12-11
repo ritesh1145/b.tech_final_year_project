@@ -22,7 +22,13 @@ export default function App() {
   return (
     <>
       <nav className="nav">
-        <span className="brand">UPI Fraud XAI</span>
+        <span className="brand">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3z" fill="#8fa3c4" />
+            <path d="m8.5 12 2.5 2.5 4.5-5" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          PayShield <small>UPI fraud advisory</small>
+        </span>
         {PAGES.map(([to, label]) => (
           <NavLink key={to} to={to} end={to === "/"}>{label}</NavLink>
         ))}
