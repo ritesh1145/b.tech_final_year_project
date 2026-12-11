@@ -54,7 +54,9 @@ the generator's flipped labels (label noise) and are recalled at 0.0 in almost e
 
 **Tuning** (`v3/results_gnn_tuning.md`). One factor at a time was varied from the settings above (hidden size 32 /
 64 / 128, 1-3 layers, all neighbours or at most 10 / 25 per node, learning rate 0.002 / 0.005 / 0.01), with the first
-two seeds, and chosen on validation PR-AUC. TUNING_RESULT
+two seeds, and chosen on validation PR-AUC. The best setting, at most 10 neighbours per node, reached 0.631 ± 0.013 against
+0.627 ± 0.021 for the current settings; a gain of 0.004 is far below the seed-to-seed spread, so under the same
+"gain > 1 std" rule used for retraining the current settings stay. Capping neighbours mainly makes training faster.
 
 ## 3. Explaining a graph score
 
