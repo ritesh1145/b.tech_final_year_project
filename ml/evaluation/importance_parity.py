@@ -24,6 +24,7 @@ import sys
 import time
 
 import numpy as np
+import psutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("FEATURE_STORE_PRELOAD", "0")
@@ -78,6 +79,8 @@ def main_(limit):
     if limit:
         tids = tids[:limit]
     t0 = time.time()
+    proc = psutil.Process()
+    rss0, rss_peak = proc.memory_info().rss / 2**20, 0.0
     diff_route, diff_inline, examples = 0, 0, []
     t_check, t_cold, t_warm, t_inline = [], [], [], []
     n_imp_edges = 0
@@ -104,8 +107,13 @@ def main_(limit):
             if len(examples) < 5:
                 examples.append((tid, "inline", sorted(k for k in set(b) | set(ref) if b.get(k) != ref.get(k))))
         n_imp_edges += sum(e.get("importance") is not None for e in ref["edges"])
-        if (i + 1) % 500 == 0:
-            print(f"{i + 1}/{len(tids)}  differences route {diff_route} inline {diff_inline}  ({time.time() - t0:.0f}s)", flush=True)
+        if (i + 1) % 250 == 0:
+            rss = proc.memory_info().rss / 2**20
+            rss_peak = max(rss_peak, rss)
+            print(f"{i + 1}/{len(tids)}  differences route {diff_route} inline {diff_inline}  memory {rss:.0f} MB  "
+                  f"({time.time() - t0:.0f}s)", flush=True)
+    rss_end = proc.memory_info().rss / 2**20
+    rss_peak = max(rss_peak, rss_end)
     ok = diff_route == 0 and diff_inline == 0
     md = f"""# Edge importance on request - parity and cost {"- PASS" if ok else "- FAIL"}
 
@@ -125,12 +133,18 @@ Evidence edges with an importance value: {n_imp_edges:,} (the rest are evidence 
 `importance: null`, as before).{"" if not examples else chr(10) + chr(10) + "First differences: " + "; ".join(f"{t} ({w}): {k}" for t, w, k in examples)}
 
 ## Cost per request (in-process TestClient, one request at a time, ms p50 / p95 / p99)
+Indicative only (this script also runs the reference algorithm and keeps every check in memory storage); the
+latency experiment is `ml/evaluation/latency_test.py` -> `docs/results_latency.md`.
 | request | p50 / p95 / p99 |
 |---|---|
 | GET /api/analyze-txn (no importance) | {pct(t_check)} |
 | GET /api/graph-importance, first request for the transaction | {pct(t_cold)} |
 | GET /api/graph-importance, repeated (cached) | {pct(t_warm)} |
 | GET /api/analyze-txn?importance=true (cached importance) | {pct(t_inline)} |
+
+Process memory: {rss0:.0f} MB after start-up, {rss_end:.0f} MB at the end, peak {rss_peak:.0f} MB (sampled every 250
+transactions). Edge importance runs in one dedicated thread: run in FastAPI's request threads, the torch gradient
+pass made memory grow with every request (about 0.3 MB each in a 900-request test).
 
 The first graph-importance request for a transaction pays the GraphSAGE gradient pass (and, for a day not seen
 before, building that day's graph snapshot); it runs only when someone opens the graph view, never inside a check.

@@ -11,9 +11,10 @@ Ground truth (dataset v3, scenario_id - used only here, never as a feature):
   event members (broad) = strict + the other victims (users) and their devices
 Baseline: a random ranking of the same candidate nodes (expected precision = member share).
 
-Seeds: GraphSAGE is trained once per config seed with the deployed settings and the protocol of train_graphsage.py
-(only the seed-42 model is saved as graphsage.pt, so the others are retrained here). The script checks that its
-seed-42 model gives the same predictions as the saved gnn_preds.csv before using the others.
+Seeds: the first seed uses the deployed model (graphsage.pt, the one the API explains). Only that model is saved, so
+the other seeds are trained here with the deployed settings and the protocol of train_graphsage.py; their test
+PR-AUC is printed next to the deployed one. (Training is deterministic on one machine, but not bit-identical
+across machines, so a model retrained here is not the one saved by another machine's run.)
 Transactions: the test days (as before) and, for more transactions, also the validation days (the model never
 trains on them; they only pick its epoch and threshold).
 
@@ -28,6 +29,7 @@ import time
 
 import numpy as np
 import pandas as pd
+from sklearn.metrics import average_precision_score
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from edge_importance import context, explain  # noqa: E402
@@ -86,17 +88,18 @@ def main(epochs=40):
     tens = {d: day_tensors(df, d) for d in range(n_days)}
     saved = pd.read_csv(path("data", "gnn_preds")).set_index("txn_id")
 
-    res, check = [], ""
+    res, prauc = [], {}
+    te_mask = df.day >= va_end
     for s in seeds:
-        model, _, m, (iv, pv, it, pt) = run(df, snaps, tens, s, epochs, True, params=params)
-        col = f"gnn_prob_s{s}"
-        if col in saved:
-            ids = df.txn_id.values[np.r_[iv, it]]
-            diff = float(np.nanmax(np.abs(saved.loc[ids, col].values - np.r_[pv, pt])))
-            if s == seeds[0]:
-                check = f"max difference {diff:.2e} over {len(ids):,} validation + test transactions"
-                if diff > 1e-4:
-                    sys.exit(f"seed {s} model does not reproduce gnn_preds.csv ({check}); re-run train_graphsage.py")
+        if s == seeds[0]:                                # the deployed model
+            model = context()[3]
+            p = saved.loc[df.txn_id[te_mask], f"gnn_prob_s{s}"].values
+            m = {"PR_AUC": average_precision_score(df.is_fraud[te_mask], p)}
+            src = "deployed graphsage.pt"
+        else:
+            model, _, m, _ = run(df, snaps, tens, s, epochs, True, params=params)
+            src = "trained here"
+        prauc[s] = (m["PR_AUC"], src)
         for r in target.itertuples():
             rec = score_txn(r, model, groups)
             if rec is not None:
@@ -123,7 +126,7 @@ def main(epochs=40):
     n_test = test[test.seed == seeds[0]]
     n_all = res[res.seed == seeds[0]]
     body = f"""Run {datetime.date.today():%d %b %Y}, `ml/graph/experiment_f.py`, mean ± std over GraphSAGE seeds {seeds} (each model
-trained with the deployed settings; seed-42 model vs the saved predictions: {check}).
+trained with the deployed settings). Test PR-AUC of the models: {"; ".join(f"seed {k} {v[0]:.3f} ({v[1]})" for k, v in prauc.items())}.
 Candidates are ranked by GraphSAGE edge importance (gradient saliency); the snapshot holds only edges from earlier
 days, so same-day forwards are never visible.
 

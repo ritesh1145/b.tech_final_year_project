@@ -45,3 +45,31 @@ generator's label noise (the noise ids file next to the raw data); the graph has
 - Ranking quality for a review list: `results_precision_at_k.md`
 - Example fraud subgraphs from the data: `images/example_graph.png` (one file per panel: `images/example_graph_*.png`,
   drawn by `ml/graph/draw_example_graph.py`)
+
+## Experiment F - edge importance vs true mule rings
+Run 11 Dec 2026, `ml/graph/experiment_f.py`, mean ± std over GraphSAGE seeds [42, 43, 44, 45, 46] (each model
+trained with the deployed settings). Test PR-AUC of the models: seed 42 0.686 (deployed graphsage.pt); seed 43 0.669 (trained here); seed 44 0.685 (trained here); seed 45 0.701 (trained here); seed 46 0.708 (trained here).
+Candidates are ranked by GraphSAGE edge importance (gradient saliency); the snapshot holds only edges from earlier
+days, so same-day forwards are never visible.
+
+**Test days** (150-179): 21 mule-ring fraud transactions with at least one neighbour in their
+2-hop snapshot graph (median 9 candidate nodes).
+
+| Ground truth | precision@3 | precision@5 | precision@10 | random ranking |
+|---|---|---|---|---|
+| ring accounts (strict) | 0.683 ± 0.080 | 0.594 ± 0.045 | 0.456 ± 0.016 | 0.342 ± 0.000 |
+| ring event incl. other victims (broad) | 0.794 ± 0.020 | 0.789 ± 0.017 | 0.734 ± 0.019 | 0.529 ± 0.000 |
+
+By row type (test days, strict ground truth):
+| scenario | n | strict p@3 | strict p@5 | strict p@10 |
+|---|---|---|---|---|
+| Mule Forwarding | 11 | 1.000 ± 0.000 | 0.855 ± 0.000 | 0.651 ± 0.000 |
+| Mule Ring | 10 | 0.333 ± 0.169 | 0.308 ± 0.095 | 0.242 ± 0.034 |
+
+**Validation + test days** (120-179, more transactions; the model never trains on these days):
+46 transactions (median 808 candidate nodes).
+
+| Ground truth | precision@3 | precision@5 | precision@10 | random ranking |
+|---|---|---|---|---|
+| ring accounts (strict) | 0.575 ± 0.053 | 0.497 ± 0.034 | 0.395 ± 0.016 | 0.304 ± 0.000 |
+| ring event incl. other victims (broad) | 0.667 ± 0.009 | 0.655 ± 0.018 | 0.595 ± 0.013 | 0.440 ± 0.000 |

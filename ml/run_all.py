@@ -9,6 +9,11 @@ Run from the repo root:
     python ml/run_all.py --only precheck,check            (just some steps)
 
 GraphSAGE tuning is not a step (slow, about 40 min on v3): UPI_CONFIG=config_v3.yaml python ml/graph/tune_graphsage.py
+v3 only, not steps (slow or v3-specific), run with UPI_CONFIG=config_v3.yaml:
+    python ml/graph/experiment_f.py                 Experiment F, 5 seeds (~15 min)
+    python ml/evaluation/importance_parity.py       edge importance on request = old inline output (~35 min)
+    python ml/evaluation/replay_fusion.py           fused share of dashboard replays, cache memory (~3 min)
+    python ml/graph/paper_figures.py                paper figures
 Experiment H (retraining loop) uses its own data stream: UPI_CONFIG=config_v3_stream.yaml python ml/retrain.py --experiment
 The dataset and the feature files are NOT regenerated (they are fixed inputs); see ml/generate_v*.py and
 ml/features/build_features.py for those. Each step's output goes to the console and to <docs>/run_all.log.
